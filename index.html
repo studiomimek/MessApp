@@ -67,7 +67,7 @@ td.act button{min-height:44px;padding:8px 12px}
 <header>
   <div>
     <h1>Laser-Verbindungstest</h1>
-    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v3</p>
+    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v4</p>
   </div>
   <span id="status" class="pill off">Nicht verbunden</span>
 </header>
@@ -84,8 +84,8 @@ td.act button{min-height:44px;padding:8px 12px}
   <section class="card">
     <h2>1 · Verbinden</h2>
     <div class="row">
-      <button id="bScan" class="primary">Umgebung scannen</button>
-      <button id="bFind">Laser suchen</button>
+      <button id="bFind" class="primary">Laser suchen</button>
+      <button id="bScan">Umgebung scannen</button>
       <button id="bAll">Alle Geräte zeigen</button>
       <button id="bRe" disabled>Neu verbinden</button>
       <button id="bOff" disabled>Trennen</button>
@@ -144,7 +144,7 @@ td.act button{min-height:44px;padding:8px 12px}
     <ol>
       <li>Die Bosch-App MeasureOn schließen oder dort trennen. Der Laser hält nur eine Verbindung gleichzeitig.</li>
       <li>Am Laser die Bluetooth-Taste drücken. Ohne Verbindung schaltet sich Bluetooth nach etwa 3 Minuten wieder ab.</li>
-      <li>Oben „Umgebung scannen“ tippen, den Laser dabei direkt ans iPad halten. In der Liste „Geräte in der Nähe“ beim stärksten Signal auf „Verbinden“ tippen. Alternativ „Laser suchen“ oder „Alle Geräte zeigen“.</li>
+      <li>Oben „Laser suchen“ tippen. Der Laser sendet keinen Namen und erscheint in der Auswahl deshalb ohne Namen oder als „Unbekannt“. Diesen Eintrag wählen.</li>
       <li>Steht oben „Verbunden“, am Laser ganz normal messen. Der Wert sollte groß oben erscheinen.</li>
       <li>Danach die Befehls-Knöpfe durchprobieren: Piepton, Messen (Fernauslöser), Messen (Direktbefehl), Akkustand.</li>
       <li>„Protokoll kopieren“ tippen und den Text in den Chat einfügen.</li>
@@ -152,7 +152,8 @@ td.act button{min-height:44px;padding:8px 12px}
     <h3>Annahmen, die dieser Test prüft</h3>
     <ul>
       <li>Der UniversalDistance 50C spricht das Bosch-„MT protocol“ (Befehlssatz 2.5.0), wie die Vorgänger PLR 30 C/50 C und GLM 50 C.</li>
-      <li>Bluetooth-Dienst <code>00005301-0000-0041-5253-534f46540000</code> mit Merkmal <code>00004301-…</code> (PLR-Reihe) oder Dienst <code>02a6c0d0-0451-4000-b000-fb3210111989</code> (GLM-Reihe). Die Seite fragt beide ab und listet alles, was sie findet.</li>
+      <li>Laut nRF Connect meldet sich der Laser ohne Namen, mit Bosch-Herstellerdaten (0x02A6) und dem Dienst <code>FDE8</code>. Welche Dienste er nach dem Verbinden anbietet, zeigt das Protokoll.</li>
+      <li>Bei den Vorgängern: Bluetooth-Dienst <code>00005301-0000-0041-5253-534f46540000</code> mit Merkmal <code>00004301-…</code> (PLR-Reihe) oder Dienst <code>02a6c0d0-0451-4000-b000-fb3210111989</code> (GLM-Reihe). Die Seite fragt beide ab und listet alles, was sie findet.</li>
       <li>Nach dem Befehl „AutoSync an“ schickt der Laser jede Messung selbst, als 32-Bit-Gleitkommazahl in Metern.</li>
       <li>Prüfsumme: CRC-8 mit Polynom 0xA6 und Startwert 0xAA, nachgerechnet aus Bosch-Beispielbefehlen.</li>
     </ul>
@@ -171,14 +172,16 @@ const CH_PLR1 = '00004301-0000-0041-5253-534f46540000';
 const CH_PLR2 = '00004302-0000-0041-5253-534f46540000';
 const SVC_GLM = '02a6c0d0-0451-4000-b000-fb3210111989';
 const CH_GLM  = '02a6c0d1-0451-4000-b000-fb3210111989';
+const SVC_FDE8 = '0000fde8-0000-1000-8000-00805f9b34fb'; // vom UniversalDistance 50C beworben (nRF Connect, 12.12.)
 const SVC_DIS = '0000180a-0000-1000-8000-00805f9b34fb';
 const SVC_BAT = '0000180f-0000-1000-8000-00805f9b34fb';
-const OPT = [SVC_PLR, SVC_GLM, SVC_DIS, SVC_BAT];
-const BOSCH_SVCS = [SVC_PLR, SVC_GLM];
+const OPT = [SVC_FDE8, SVC_PLR, SVC_GLM, SVC_DIS, SVC_BAT];
+const BOSCH_SVCS = [SVC_FDE8, SVC_PLR, SVC_GLM];
 const PREFIXES = ['Bosch', 'BOSCH', 'PLR', 'GLM', 'UD', 'Universal', 'Advanced', 'PLM', 'EXLM'];
 const UUID_NAMES = {
   [SVC_PLR]: 'Bosch-Dienst (PLR-Reihe)', [CH_PLR1]: 'Bosch-Merkmal 4301', [CH_PLR2]: 'Bosch-Merkmal 4302',
   [SVC_GLM]: 'Bosch-Dienst (GLM-Reihe)', [CH_GLM]: 'Bosch-Merkmal GLM',
+  [SVC_FDE8]: 'Bosch-Dienst FDE8 (UniversalDistance)',
   [SVC_DIS]: 'Geräteinformation', [SVC_BAT]: 'Batterie'
 };
 const DIS_CHARS = {
@@ -293,7 +296,7 @@ async function find(all, prefix) {
   if (!navigator.bluetooth) { log('✗ Web Bluetooth ist in diesem Browser nicht verfügbar.'); toast('Kein Web Bluetooth – bitte Bluefy nutzen'); return; }
   const opts = prefix ? {filters: [{namePrefix: prefix}], optionalServices: OPT}
     : all ? {acceptAllDevices: true, optionalServices: OPT}
-    : {filters: [{services: [SVC_PLR]}, {services: [SVC_GLM]}, ...PREFIXES.map(p => ({namePrefix: p}))], optionalServices: OPT};
+    : {filters: [{services: [SVC_FDE8]}, {services: [SVC_PLR]}, {services: [SVC_GLM]}, ...PREFIXES.map(p => ({namePrefix: p}))], optionalServices: OPT};
   log(prefix ? 'Geräteauswahl geöffnet: Name beginnt mit „' + prefix + '“' : all ? 'Geräteauswahl geöffnet: alle Geräte' : 'Geräteauswahl geöffnet: Bosch-Filter');
   let d;
   try { d = await navigator.bluetooth.requestDevice(opts); }
@@ -547,6 +550,7 @@ async function discover() {
             allChars.find(x => BOSCH_SVCS.includes(x.svc) && (x.c.properties.write || x.c.properties.writeWithoutResponse));
   wChar = w ? w.c : null;
   log(wChar ? '✓ Schreib-Kanal: ' + shortId(wChar.uuid) : '✗ Kein bekannter Bosch-Schreib-Kanal gefunden');
+  if (!allChars.some(x => BOSCH_SVCS.includes(x.svc))) log('   Kein Bosch-Dienst sichtbar. Hilfreich: in nRF Connect mit dem Laser verbinden und die Dienste-Liste als Screenshot schicken.');
 
   const sel = $('chSel');
   sel.innerHTML = '<option value="">Schreib-Kanal: automatisch</option>' +
@@ -737,7 +741,7 @@ const warn = [];
 if (!window.isSecureContext) warn.push('Diese Seite wurde nicht über https:// geladen. Web Bluetooth funktioniert nur mit einer https-Adresse.');
 if (!navigator.bluetooth) warn.push('Dieser Browser kann kein Web Bluetooth. Auf dem iPad die Seite in der App „Bluefy“ öffnen (Safari und Chrome auf dem iPad können das nicht).');
 if (warn.length) { $('warn').innerHTML = warn.map(w => '<div>' + w + '</div>').join(''); $('warn').hidden = false; }
-log('Testseite v3 geladen');
+log('Testseite v4 geladen');
 log('Browser: ' + navigator.userAgent);
 log('HTTPS: ' + (window.isSecureContext ? 'ja' : 'NEIN') + ' · Web Bluetooth: ' + (navigator.bluetooth ? 'verfügbar' : 'NICHT verfügbar'));
 if (navigator.bluetooth && navigator.bluetooth.getAvailability) {
