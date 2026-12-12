@@ -54,13 +54,20 @@ code{font:13px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:99px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 footer{color:var(--mute);font-size:13px;text-align:center;padding:4px 16px 28px}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:#ffd84a;color:#111;margin-left:6px;vertical-align:middle}
+.badge.b{background:var(--acc);color:#fff}
+.det{display:block;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere;margin-top:2px}
+td.sig{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.act{text-align:right}
+td.act button{min-height:44px;padding:8px 12px}
+.scanning{background:#ffd84a!important;color:#111!important;border-color:#ffd84a!important}
 </style>
 </head>
 <body>
 <header>
   <div>
     <h1>Laser-Verbindungstest</h1>
-    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v1</p>
+    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v2</p>
   </div>
   <span id="status" class="pill off">Nicht verbunden</span>
 </header>
@@ -77,12 +84,13 @@ footer{color:var(--mute);font-size:13px;text-align:center;padding:4px 16px 28px}
   <section class="card">
     <h2>1 · Verbinden</h2>
     <div class="row">
-      <button id="bFind" class="primary">Laser suchen</button>
+      <button id="bScan" class="primary">Umgebung scannen</button>
+      <button id="bFind">Laser suchen</button>
       <button id="bAll">Alle Geräte zeigen</button>
       <button id="bRe" disabled>Neu verbinden</button>
       <button id="bOff" disabled>Trennen</button>
     </div>
-    <p class="hint">„Laser suchen“ zeigt nur Geräte, die nach Bosch aussehen. Erscheint der Laser dort nicht, „Alle Geräte zeigen“ nehmen und ihn in der Liste wählen.</p>
+    <p class="hint">„Umgebung scannen“ sucht 20 Sekunden lang und schreibt alle Geräte mit Signalstärke unten in eine Liste und ins Protokoll. „Laser suchen“ und „Alle Geräte zeigen“ öffnen die Auswahl von Bluefy.</p>
   </section>
 
   <section class="card">
@@ -98,6 +106,15 @@ footer{color:var(--mute);font-size:13px;text-align:center;padding:4px 16px 28px}
         <button id="bSend" disabled>Senden</button>
       </div>
     </details>
+  </section>
+
+  <section class="card wide" id="nearCard" hidden>
+    <h2>Geräte in der Nähe</h2>
+    <p class="hint" style="margin:0 0 10px">Stärkstes Signal steht oben. Halte den Laser direkt ans iPad, dann sollte er ganz oben stehen. „neu“ markiert Geräte, die beim vorigen Scan noch nicht da waren: einmal mit Bluetooth am Laser aus scannen, dann mit Bluetooth an.</p>
+    <table>
+      <thead><tr><th>Signal</th><th>Gerät</th><th></th></tr></thead>
+      <tbody id="near"></tbody>
+    </table>
   </section>
 
   <section class="card wide">
@@ -123,7 +140,7 @@ footer{color:var(--mute);font-size:13px;text-align:center;padding:4px 16px 28px}
     <ol>
       <li>Die Bosch-App MeasureOn schließen oder dort trennen. Der Laser hält nur eine Verbindung gleichzeitig.</li>
       <li>Am Laser die Bluetooth-Taste drücken. Ohne Verbindung schaltet sich Bluetooth nach etwa 3 Minuten wieder ab.</li>
-      <li>Oben „Laser suchen“ tippen und den Laser in der Liste wählen. Klappt das nicht, „Alle Geräte zeigen“ probieren.</li>
+      <li>Oben „Umgebung scannen“ tippen, den Laser dabei direkt ans iPad halten. In der Liste „Geräte in der Nähe“ beim stärksten Signal auf „Verbinden“ tippen. Alternativ „Laser suchen“ oder „Alle Geräte zeigen“.</li>
       <li>Steht oben „Verbunden“, am Laser ganz normal messen. Der Wert sollte groß oben erscheinen.</li>
       <li>Danach die Befehls-Knöpfe durchprobieren: Piepton, Messen (Fernauslöser), Messen (Direktbefehl), Akkustand.</li>
       <li>„Protokoll kopieren“ tippen und den Text in den Chat einfügen.</li>
@@ -272,23 +289,211 @@ async function find(all) {
   try { d = await navigator.bluetooth.requestDevice(opts); }
   catch (e) {
     log('✗ Keine Auswahl: ' + e.name + ': ' + e.message);
-    if (!all) log('   Tipp: „Alle Geräte zeigen“ probieren.');
+    if (!all) log('   Tipp: „Umgebung scannen“ oder „Alle Geräte zeigen“ probieren.');
     return;
   }
-  if (dev && dev.gatt && dev.gatt.connected) { manualOff = true; dev.gatt.disconnect(); }
+  await useDevice(d);
+}
+
+const devsWithListener = new WeakSet();
+async function useDevice(d) {
+  if (scanning) stopScan();
+  if (dev && dev !== d && dev.gatt && dev.gatt.connected) { manualOff = true; dev.gatt.disconnect(); }
   dev = d;
   log('✓ Gerät gewählt: „' + (dev.name || '(ohne Namen)') + '“');
-  dev.addEventListener('gattserverdisconnected', onDisc);
-  await connect();
+  if (!devsWithListener.has(dev)) { dev.addEventListener('gattserverdisconnected', onDisc); devsWithListener.add(dev); }
+  return connect();
 }
 
 async function connect() {
   setStatus('Verbinde …', 'busy');
   manualOff = false;
   try { server = await dev.gatt.connect(); log('✓ GATT-Verbindung steht'); }
-  catch (e) { log('✗ Verbindung fehlgeschlagen: ' + e.name + ': ' + e.message); setStatus('Nicht verbunden', 'off'); enable(false); return; }
+  catch (e) { log('✗ Verbindung fehlgeschlagen: ' + e.name + ': ' + e.message); setStatus('Nicht verbunden', 'off'); enable(false); return false; }
   try { await discover(); }
   catch (e) { log('✗ Fehler beim Einrichten: ' + e.name + ': ' + e.message); }
+  return true;
+}
+
+// --- Umgebung scannen ---
+const near = new Map();
+let prevIds = null, scanObj = null, scanT = null, scanning = false, drawT = null;
+const BOSCH_NAME = /bosch|plr|glm|universal|advanced|distance|ud ?50|ud ?40/i;
+
+function apiList() {
+  const names = new Set();
+  let o = navigator.bluetooth;
+  while (o && o !== Object.prototype) { Object.getOwnPropertyNames(o).forEach(n => names.add(n)); o = Object.getPrototypeOf(o); }
+  names.delete('constructor');
+  return [...names].sort().join(', ');
+}
+function describe(x) {
+  if (x === undefined || x === null) return String(x);
+  if (typeof x !== 'object') return typeof x + ' ' + String(x);
+  const names = new Set();
+  let o = x;
+  while (o && o !== Object.prototype) { Object.getOwnPropertyNames(o).forEach(n => names.add(n)); o = Object.getPrototypeOf(o); }
+  names.delete('constructor');
+  return 'Objekt {' + [...names].join(', ') + '}';
+}
+function entries(m) {
+  const out = [];
+  if (!m) return out;
+  try {
+    if (typeof m.forEach === 'function' && !Array.isArray(m)) m.forEach((v, k) => out.push([k, v]));
+    else Object.keys(m).forEach(k => out.push([k, m[k]]));
+  } catch (_) {}
+  return out;
+}
+function anyHex(v) {
+  try {
+    if (v instanceof DataView) return hex(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    if (v instanceof ArrayBuffer) return hex(new Uint8Array(v));
+    if (v && v.buffer instanceof ArrayBuffer) return hex(new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength));
+    if (Array.isArray(v)) return hex(v);
+  } catch (_) {}
+  return String(v);
+}
+function companyHex(k) { const n = Number(k); return isNaN(n) ? String(k) : '0x' + n.toString(16).padStart(4, '0').toUpperCase(); }
+function isBosch(n) {
+  return BOSCH_NAME.test(n.name) || n.uuids.some(u => BOSCH_SVCS.includes(String(u).toLowerCase())) || n.mfr.some(m => m.startsWith('0x02A6'));
+}
+function nearLabel(n) {
+  return (n.name || '(ohne Namen)') + ' · ' + (n.rssi === null ? '?' : n.rssi) + ' dBm' +
+    (n.uuids.length ? ' · Dienste ' + n.uuids.map(shortId).join(', ') : '') +
+    (n.mfr.length ? ' · Herstellerdaten ' + n.mfr.join(' | ') : '') +
+    (n.svcData.length ? ' · Dienstdaten ' + n.svcData.join(' | ') : '') +
+    (n.isNew ? ' · NEU' : '') + (isBosch(n) ? ' · BOSCH?' : '');
+}
+function nearSorted() {
+  return [...near.values()].sort((a, b) => (isBosch(b) - isBosch(a)) || ((b.rssi ?? -999) - (a.rssi ?? -999)));
+}
+
+function onAdv(e) {
+  const d = e.device || {};
+  const id = d.id || e.id || e.name || d.name || ('?' + near.size);
+  const name = e.name || d.name || '';
+  const rssi = typeof e.rssi === 'number' ? e.rssi : null;
+  const uuids = Array.from(e.uuids || []).map(String);
+  const mfr = entries(e.manufacturerData).map(([k, v]) => companyHex(k) + ': ' + anyHex(v));
+  const svcData = entries(e.serviceData).map(([k, v]) => shortId(String(k)) + ': ' + anyHex(v));
+  let n = near.get(id);
+  if (!n) {
+    n = {id, name, rssi, uuids, mfr, svcData, dev: null, count: 0, isNew: prevIds ? !prevIds.has(id) : false};
+    near.set(id, n);
+  }
+  n.count++;
+  if (name) n.name = name;
+  if (rssi !== null) n.rssi = n.rssi === null ? rssi : Math.max(n.rssi, rssi);
+  if (uuids.length) n.uuids = uuids;
+  if (mfr.length) n.mfr = mfr;
+  if (svcData.length) n.svcData = svcData;
+  if (d.gatt) n.dev = d;
+  if (n.count === 1) log('  Gefunden: ' + nearLabel(n));
+  if (!drawT) drawT = setTimeout(drawNear, 1000);
+}
+
+function drawNear() {
+  drawT = null;
+  const tb = $('near');
+  tb.textContent = '';
+  const list = nearSorted();
+  if (!list.length) {
+    const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.className = 'empty';
+    td.textContent = scanning ? 'Suche läuft …' : 'Keine Geräte gefunden.';
+    return;
+  }
+  for (const n of list) {
+    const tr = tb.insertRow();
+    const s = tr.insertCell(); s.className = 'sig'; s.textContent = n.rssi === null ? '–' : n.rssi + ' dBm';
+    const c = tr.insertCell();
+    const b = document.createElement('strong'); b.textContent = n.name || '(ohne Namen)'; c.appendChild(b);
+    if (isBosch(n)) { const g = document.createElement('span'); g.className = 'badge b'; g.textContent = 'Bosch?'; c.appendChild(g); }
+    if (n.isNew) { const g = document.createElement('span'); g.className = 'badge'; g.textContent = 'neu'; c.appendChild(g); }
+    const det = [n.uuids.length ? 'Dienste: ' + n.uuids.map(shortId).join(', ') : '', n.mfr.length ? 'Herstellerdaten: ' + n.mfr.join(' | ') : '', n.svcData.length ? 'Dienstdaten: ' + n.svcData.join(' | ') : ''].filter(Boolean).join(' · ');
+    if (det) { const dd = document.createElement('span'); dd.className = 'det'; dd.textContent = det; c.appendChild(dd); }
+    const a = tr.insertCell(); a.className = 'act';
+    const btn = document.createElement('button'); btn.textContent = 'Verbinden';
+    btn.addEventListener('click', () => connectNear(n));
+    a.appendChild(btn);
+  }
+}
+
+async function startScan() {
+  const bt = navigator.bluetooth;
+  if (!bt) { log('✗ Web Bluetooth ist in diesem Browser nicht verfügbar.'); return; }
+  if (scanning) return stopScan();
+  log('Umgebungssuche gestartet. Funktionen dieses Browsers: ' + apiList());
+  near.clear();
+  $('nearCard').hidden = false;
+  if (typeof bt.addEventListener === 'function') bt.addEventListener('advertisementreceived', onAdv);
+  else bt.onadvertisementreceived = onAdv;
+  const opts = {acceptAllAdvertisements: true, keepRepeatedDevices: true};
+  try {
+    if (typeof bt.requestLEScan === 'function') {
+      scanObj = await bt.requestLEScan(opts);
+      log('  Suche läuft über requestLEScan, Rückgabe: ' + describe(scanObj));
+    } else if (typeof bt.watchAdvertisements === 'function') {
+      scanObj = await bt.watchAdvertisements(opts);
+      log('  Suche läuft über watchAdvertisements (Bluefy), Rückgabe: ' + describe(scanObj));
+    } else {
+      log('✗ Dieser Browser bietet keine Umgebungssuche (weder requestLEScan noch watchAdvertisements).');
+      unhook();
+      return;
+    }
+  } catch (e) {
+    log('✗ Umgebungssuche nicht möglich: ' + e.name + ': ' + e.message);
+    log('   Eventuell ist die Funktion in den Bluefy-Einstellungen ausgeschaltet.');
+    unhook();
+    return;
+  }
+  scanning = true;
+  $('bScan').textContent = 'Suche stoppen';
+  $('bScan').classList.add('scanning');
+  drawNear();
+  scanT = setTimeout(stopScan, 20000);
+}
+
+function unhook() {
+  const bt = navigator.bluetooth;
+  if (!bt) return;
+  if (typeof bt.removeEventListener === 'function') bt.removeEventListener('advertisementreceived', onAdv);
+  if (bt.onadvertisementreceived === onAdv) bt.onadvertisementreceived = null;
+}
+
+function stopScan() {
+  clearTimeout(scanT);
+  if (!scanning) return;
+  const bt = navigator.bluetooth;
+  try {
+    if (scanObj && typeof scanObj.stop === 'function') scanObj.stop();
+    else if (typeof bt.unwatchAdvertisements === 'function') bt.unwatchAdvertisements();
+  } catch (e) { log('  Stoppen meldet: ' + e.message); }
+  unhook();
+  scanning = false;
+  scanObj = null;
+  $('bScan').textContent = 'Umgebung scannen';
+  $('bScan').classList.remove('scanning');
+  const list = nearSorted();
+  log('Umgebungssuche beendet: ' + list.length + ' Geräte' + (list.length ? ', stärkstes Signal zuerst:' : ''));
+  list.forEach((n, i) => log('  ' + (i + 1) + '. ' + nearLabel(n)));
+  if (!list.length) log('  Keine Bluetooth-Signale empfangen. Bluetooth-Erlaubnis für Bluefy prüfen.');
+  prevIds = new Set(near.keys());
+  drawNear();
+}
+
+async function connectNear(n) {
+  if (scanning) stopScan();
+  if (n.dev && n.dev.gatt) {
+    log('Verbinde direkt mit „' + (n.name || 'ohne Namen') + '“ …');
+    if (await useDevice(n.dev)) return;
+    log('   Direkt ging nicht, öffne die Auswahl mit Filter.');
+  }
+  const f = n.name ? [{name: n.name}] : n.uuids.length ? [{services: [n.uuids[0]]}] : null;
+  if (!f) { log('✗ Das Gerät hat weder Namen noch Dienste. Bitte „Alle Geräte zeigen“ nehmen.'); return; }
+  log('Geräteauswahl gefiltert auf ' + JSON.stringify(f));
+  try { await useDevice(await navigator.bluetooth.requestDevice({filters: f, optionalServices: OPT})); }
+  catch (e) { log('✗ Keine Auswahl: ' + e.name + ': ' + e.message); }
 }
 
 async function discover() {
@@ -477,6 +682,7 @@ function addMeas(type, v, unit, f) {
 }
 
 // --- Bedienelemente ---
+$('bScan').addEventListener('click', startScan);
 $('bFind').addEventListener('click', () => find(false));
 $('bAll').addEventListener('click', () => find(true));
 $('bRe').addEventListener('click', () => { if (dev) { log('Neu verbinden …'); connect(); } });
@@ -515,7 +721,7 @@ const warn = [];
 if (!window.isSecureContext) warn.push('Diese Seite wurde nicht über https:// geladen. Web Bluetooth funktioniert nur mit einer https-Adresse.');
 if (!navigator.bluetooth) warn.push('Dieser Browser kann kein Web Bluetooth. Auf dem iPad die Seite in der App „Bluefy“ öffnen (Safari und Chrome auf dem iPad können das nicht).');
 if (warn.length) { $('warn').innerHTML = warn.map(w => '<div>' + w + '</div>').join(''); $('warn').hidden = false; }
-log('Testseite v1 geladen');
+log('Testseite v2 geladen');
 log('Browser: ' + navigator.userAgent);
 log('HTTPS: ' + (window.isSecureContext ? 'ja' : 'NEIN') + ' · Web Bluetooth: ' + (navigator.bluetooth ? 'verfügbar' : 'NICHT verfügbar'));
 if (navigator.bluetooth && navigator.bluetooth.getAvailability) {
