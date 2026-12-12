@@ -67,7 +67,7 @@ td.act button{min-height:44px;padding:8px 12px}
 <header>
   <div>
     <h1>Laser-Verbindungstest</h1>
-    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v2</p>
+    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v3</p>
   </div>
   <span id="status" class="pill off">Nicht verbunden</span>
 </header>
@@ -91,6 +91,10 @@ td.act button{min-height:44px;padding:8px 12px}
       <button id="bOff" disabled>Trennen</button>
     </div>
     <p class="hint">„Umgebung scannen“ sucht 20 Sekunden lang und schreibt alle Geräte mit Signalstärke unten in eine Liste und ins Protokoll. „Laser suchen“ und „Alle Geräte zeigen“ öffnen die Auswahl von Bluefy.</p>
+    <div class="custom" style="margin-top:14px">
+      <input type="text" id="nameIn" placeholder="Name beginnt mit … (z. B. Teil der Seriennummer)" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="bName">Nur Geräte mit diesem Namensanfang zeigen</button>
+    </div>
   </section>
 
   <section class="card">
@@ -279,17 +283,23 @@ async function beep() {
 }
 
 // --- Verbinden ---
-async function find(all) {
+function errText(e) {
+  if (e && (e.name || e.message)) return e.name + ': ' + e.message;
+  let s; try { s = JSON.stringify(e); } catch (_) {}
+  return (s && s !== '{}' ? s : String(e)) + ' (meist: Auswahl abgebrochen oder kein Gerät gewählt)';
+}
+
+async function find(all, prefix) {
   if (!navigator.bluetooth) { log('✗ Web Bluetooth ist in diesem Browser nicht verfügbar.'); toast('Kein Web Bluetooth – bitte Bluefy nutzen'); return; }
-  const opts = all
-    ? {acceptAllDevices: true, optionalServices: OPT}
+  const opts = prefix ? {filters: [{namePrefix: prefix}], optionalServices: OPT}
+    : all ? {acceptAllDevices: true, optionalServices: OPT}
     : {filters: [{services: [SVC_PLR]}, {services: [SVC_GLM]}, ...PREFIXES.map(p => ({namePrefix: p}))], optionalServices: OPT};
-  log(all ? 'Geräteauswahl geöffnet: alle Geräte' : 'Geräteauswahl geöffnet: Bosch-Filter');
+  log(prefix ? 'Geräteauswahl geöffnet: Name beginnt mit „' + prefix + '“' : all ? 'Geräteauswahl geöffnet: alle Geräte' : 'Geräteauswahl geöffnet: Bosch-Filter');
   let d;
   try { d = await navigator.bluetooth.requestDevice(opts); }
   catch (e) {
-    log('✗ Keine Auswahl: ' + e.name + ': ' + e.message);
-    if (!all) log('   Tipp: „Umgebung scannen“ oder „Alle Geräte zeigen“ probieren.');
+    log('✗ Keine Auswahl: ' + errText(e));
+    if (!all && !prefix) log('   Tipp: „Alle Geräte zeigen“ probieren oder einen Namensanfang eingeben.');
     return;
   }
   await useDevice(d);
@@ -438,6 +448,7 @@ async function startScan() {
       log('  Suche läuft über watchAdvertisements (Bluefy), Rückgabe: ' + describe(scanObj));
     } else {
       log('✗ Dieser Browser bietet keine Umgebungssuche (weder requestLEScan noch watchAdvertisements).');
+      log('   Bluefy kann das laut App-Store-Notizen, es lässt sich aber in den Bluefy-Einstellungen abschalten. Dort nachsehen, einschalten, Seite neu laden.');
       unhook();
       return;
     }
@@ -493,7 +504,7 @@ async function connectNear(n) {
   if (!f) { log('✗ Das Gerät hat weder Namen noch Dienste. Bitte „Alle Geräte zeigen“ nehmen.'); return; }
   log('Geräteauswahl gefiltert auf ' + JSON.stringify(f));
   try { await useDevice(await navigator.bluetooth.requestDevice({filters: f, optionalServices: OPT})); }
-  catch (e) { log('✗ Keine Auswahl: ' + e.name + ': ' + e.message); }
+  catch (e) { log('✗ Keine Auswahl: ' + errText(e)); }
 }
 
 async function discover() {
@@ -683,6 +694,11 @@ function addMeas(type, v, unit, f) {
 
 // --- Bedienelemente ---
 $('bScan').addEventListener('click', startScan);
+$('bName').addEventListener('click', () => {
+  const p = $('nameIn').value.trim();
+  if (!p) { toast('Bitte zuerst einen Namensanfang eingeben'); return; }
+  find(false, p);
+});
 $('bFind').addEventListener('click', () => find(false));
 $('bAll').addEventListener('click', () => find(true));
 $('bRe').addEventListener('click', () => { if (dev) { log('Neu verbinden …'); connect(); } });
@@ -721,7 +737,7 @@ const warn = [];
 if (!window.isSecureContext) warn.push('Diese Seite wurde nicht über https:// geladen. Web Bluetooth funktioniert nur mit einer https-Adresse.');
 if (!navigator.bluetooth) warn.push('Dieser Browser kann kein Web Bluetooth. Auf dem iPad die Seite in der App „Bluefy“ öffnen (Safari und Chrome auf dem iPad können das nicht).');
 if (warn.length) { $('warn').innerHTML = warn.map(w => '<div>' + w + '</div>').join(''); $('warn').hidden = false; }
-log('Testseite v2 geladen');
+log('Testseite v3 geladen');
 log('Browser: ' + navigator.userAgent);
 log('HTTPS: ' + (window.isSecureContext ? 'ja' : 'NEIN') + ' · Web Bluetooth: ' + (navigator.bluetooth ? 'verfügbar' : 'NICHT verfügbar'));
 if (navigator.bluetooth && navigator.bluetooth.getAvailability) {
