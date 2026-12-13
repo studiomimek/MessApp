@@ -1,0 +1,159 @@
+/* MessApp – Raum-Bearbeitung, Andocken, Dialoge, Geschosse
+   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+'use strict';
+
+/* ---------- Raum-Bearbeitung ---------- */
+function addRoom(sketch) {
+  const r = newRoom(sketch);
+  P.rooms.push(r); UI.room = r.id; UI.sel = {kind: 'wall', i: 0}; UI.active = 'w:' + r.id + ':0';
+  commit(); setTool('select'); renderAll();
+  toast('Raum mit ' + sketch.length + ' Wänden angelegt. Jetzt Wand ' + wallName(r, 0) + ' messen.');
+}
+function rebaseSketch(r) { r.sketch = solveRoom(r).pts.map(p => [p[0], p[1]]); solveCache.delete(r.id); }
+function splitWall(r, i) {
+  rebaseSketch(r);
+  const n = r.sketch.length, a = r.sketch[i], b = r.sketch[(i + 1) % n];
+  r.sketch.splice(i + 1, 0, lerp(a, b, 0.5));
+  r.walls.splice(i, 1, {len: null, t: r.walls[i].t}, {len: null, t: r.walls[i].t});
+  r.corners.splice(i + 1, 0, {mode: 'auto', ang: null});
+  shiftRefs(r, i, +1);
+  commit(); UI.sel = {kind: 'corner', i: i + 1}; renderAll();
+  toast('Wand geteilt. Neue Ecke ' + letter(i + 1) + ' verschieben, dann beide Teile messen.');
+}
+function deleteCorner(r, i) {
+  const n = r.sketch.length; if (n <= 3) return;
+  rebaseSketch(r);
+  r.sketch.splice(i, 1);
+  const prev = (i - 1 + n) % n;
+  r.walls[prev] = {len: null, t: r.walls[prev].t};
+  r.walls.splice(i, 1);
+  r.corners.splice(i, 1);
+  r.diags = r.diags.filter(d => d.a !== i && d.b !== i).map(d => ({...d, a: d.a > i ? d.a - 1 : d.a, b: d.b > i ? d.b - 1 : d.b}));
+  r.openings.forEach(o => { if (o.wall === i) o.wall = (i - 1 + n) % n; if (o.wall > i) o.wall--; if (o.wall >= n - 1) o.wall = 0; });
+  r.sections.forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
+  const fixW = w => { if (w === i) w = (i - 1 + n) % n; if (w > i) w--; if (w >= n - 1) w = 0; return w; };
+  if (r.dock) r.dock.wall = fixW(r.dock.wall);
+  P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id) c.dock.toWall = fixW(c.dock.toWall); });
+  UI.sel = null; commit(); renderAll();
+}
+function shiftRefs(r, i, d) {   // nach dem Teilen von Wand i: Verweise auf spätere Wände/Ecken verschieben
+  if (r.dock && r.dock.wall > i) r.dock.wall += d;
+  P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id && c.dock.toWall > i) c.dock.toWall += d; });
+  r.diags.forEach(x => { if (x.a > i) x.a += d; if (x.b > i) x.b += d; });
+  r.openings.forEach(o => { if (o.wall > i) o.wall += d; });
+  r.sections.forEach(s => { if (s.wall > i) s.wall += d; });
+}
+function addOpening(r, type, wall, t) {
+  const o = {id: uid(), type, wall, w: null, h: null, sill: null, pos: {t: t != null ? t : 0.5}};
+  r.openings.push(o);
+  UI.sel = {kind: 'opening', id: o.id}; UI.active = 'o:' + r.id + ':' + o.id + ':w';
+  commit(); setTool('select'); renderAll();
+  toast(TYPES[type] + ' gesetzt. Jetzt die Breite messen.');
+}
+function addSection(r, wall, t, ang) {
+  const s = {id: uid(), name: 'S' + (P.rooms.reduce((k, x) => k + x.sections.length, 0) + 1), wall, pos: {t}, ang,
+    L: {on: true, hk: null, a: null, g: false, gh: null, ga: null}, R: {on: true, hk: null, a: null, g: false, gh: null, ga: null}, top: null, beams: []};
+  // eindeutigen Namen sicherstellen
+  const names = new Set(); P.rooms.forEach(x => x.sections.forEach(y => names.add(y.name)));
+  for (let k = 1; names.has(s.name); k++) s.name = 'S' + k;
+  r.sections.push(s);
+  UI.sel = {kind: 'section', id: s.id}; UI.active = 's:' + r.id + ':' + s.id + ':Lhk';
+  commit(); UI.tool = 'select'; setView('sec:' + s.id);
+  toast('Schnitt ' + s.name + ' angelegt. Kniestock links messen, Neigung eintippen.');
+}
+function selectItem(r, sel) {
+  if (!r) return;
+  UI.room = r.id; UI.sel = sel;
+  if (sel.kind === 'wall') UI.active = 'w:' + r.id + ':' + sel.i;
+  if (sel.kind === 'diag') UI.active = 'd:' + r.id + ':' + sel.id;
+  if (sel.kind === 'opening') {
+    const o = r.openings.find(x => x.id === sel.id);
+    const order = o ? openingOrder(o) : ['w'];
+    const first = order.find(k => !field('o:' + r.id + ':' + sel.id + ':' + k).get());
+    UI.active = 'o:' + r.id + ':' + sel.id + ':' + (first || 'w');
+  }
+  if (sel.kind === 'section') {
+    const s = r.sections.find(x => x.id === sel.id);
+    const first = s && ['Lhk', 'top', 'Rhk'].find(k => { const f = field('s:' + r.id + ':' + sel.id + ':' + k); return f && !f.get() && (k === 'top' || s[k[0]].on); });
+    UI.active = first ? 's:' + r.id + ':' + sel.id + ':' + first : null;
+  }
+  renderAll();
+}
+
+/* ---------- Bestätigungsdialog (statt confirm) ---------- */
+function ask(text, okLabel) {
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'ov on';
+    ov.innerHTML = '<div class="dlg"><p style="margin:4px 0 14px">' + esc(text) + '</p><div class="btns"><button class="btn" data-a="0">Abbrechen</button><button class="btn pri" data-a="1">' + esc(okLabel || 'OK') + '</button></div></div>';
+    ov.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b || e.target === ov) { ov.remove(); res(!!(b && b.dataset.a === '1')); } });
+    document.body.appendChild(ov);
+  });
+}
+function askText(title, val) {
+  return new Promise(res => {
+    const ov = document.createElement('div'); ov.className = 'ov on';
+    ov.innerHTML = '<div class="dlg"><h2><span>' + esc(title) + '</span></h2><textarea id="askTxt" class="txt" style="height:90px;padding:8px">' + esc(val || '') + '</textarea><div class="btns"><button class="btn" data-a="0">Abbrechen</button><button class="btn pri" data-a="1">OK</button></div></div>';
+    ov.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b || e.target === ov) { const v = $('#askTxt').value; ov.remove(); res(b && b.dataset.a === '1' ? v : null); } });
+    document.body.appendChild(ov); setTimeout(() => $('#askTxt').focus(), 50);
+  });
+}
+/* ---------- Geschosse ---------- */
+function setFloor(id) {
+  if (!P.floors.some(f => f.id === id)) return;
+  UI.floor = id; if (UI.overlay === id) UI.overlay = null;
+  UI.room = null; UI.sel = null; UI.active = null; TOOLSTATE = null;
+  P.ui = {floor: UI.floor, overlay: UI.overlay}; scheduleSave();
+  validateSel(); UI.view = 'plan';
+  fitPlan(); renderAll();
+}
+function renderFloorBtn() { const f = P.floors.find(x => x.id === UI.floor) || P.floors[0]; $('#pname').innerHTML = esc(f.name) + ' <span class="cnt">▾</span>'; $('#pname').title = P.name + ' · Geschoss wechseln'; }
+function openFloors() {
+  const fl = P.floors.slice().sort((a, b) => (b.elev || 0) - (a.elev || 0));
+  let h = '<div class="list">' + fl.map(f => '<div class="it' + (f.id === UI.floor ? ' sel' : '') + '"><button class="btn' + (f.id === UI.floor ? ' pri' : '') + '" data-fl="go:' + f.id + '">' + (f.id === UI.floor ? 'aktiv' : 'öffnen') + '</button>' +
+    '<input class="txt" data-fl="name:' + f.id + '" value="' + esc(f.name) + '" style="flex:1;min-width:0">' +
+    '<input class="txt" data-fl="elev:' + f.id + '" value="' + fmt(f.elev || 0, 2) + '" inputmode="decimal" style="width:76px" title="Höhenlage Fußboden (m)">' +
+    '<span class="cnt" style="width:64px;text-align:right;font-size:13px">' + P.rooms.filter(r => r.floor === f.id).length + ' Räume</span>' +
+    (P.floors.length > 1 ? '<button class="btn dng sm" data-fl="del:' + f.id + '">✕</button>' : '') + '</div>').join('') + '</div>';
+  h += '<div class="btns"><button class="btn" data-fl="add:up">+ Geschoss darüber</button><button class="btn" data-fl="add:down">+ Geschoss darunter</button></div>';
+  const oth = P.floors.filter(f => f.id !== UI.floor);
+  if (oth.length) h += '<div class="row" style="margin-top:12px;flex-wrap:wrap"><span class="k">Halbtransparent einblenden</span><div class="seg"><button data-fl="ov:" class="' + (!UI.overlay ? 'on' : '') + '">keins</button>' + oth.map(f => '<button data-fl="ov:' + f.id + '" class="' + (UI.overlay === f.id ? 'on' : '') + '">' + esc(f.name) + '</button>').join('') + '</div></div>';
+  if (oth.length) h += '<label class="chk"><input type="checkbox" data-fl="snapGhost:x"' + (P.settings.snapGhost !== false ? ' checked' : '') + '> Fang auf das eingeblendete Geschoss (Ecken und Wände, wenn „Fang an“)</label>';
+  h += '<div class="btns" style="margin-top:10px"><button class="btn" data-fl="move">Ganzes Geschoss verschieben</button></div>';
+  h += '<div class="note">Die Zahl ist die Höhenlage des Fußbodens in Metern (für 3D und Rhino). Zum Ausrichten das andere Geschoss einblenden und dieses verschieben.</div>';
+  $('#flBody').innerHTML = h; openOv('#ovFloors');
+}
+function onFloorsClick(e) {
+  const b = e.target.closest('[data-fl]'); if (!b || b.tagName === 'INPUT') return;
+  const [k, id] = b.dataset.fl.split(':');
+  if (k === 'go') { closeOv(); setFloor(id); return; }
+  if (k === 'add') {
+    const cur = P.floors.find(f => f.id === UI.floor) || P.floors[0], up = id === 'up';
+    const f = {id: uid(), name: 'Geschoss ' + (P.floors.length + 1), elev: Math.round(((cur.elev || 0) + (up ? 2.8 : -2.8)) * 100) / 100};
+    P.floors.push(f); commit(); closeOv(); setFloor(f.id);
+    UI.overlay = cur.id; P.ui = {floor: UI.floor, overlay: UI.overlay}; scheduleSave(); renderAll();
+    toast('Geschoss „' + f.name + '“ angelegt, ' + cur.name + ' halbtransparent eingeblendet. Name und Höhe über den Geschoss-Knopf oben links.'); return;
+  }
+  if (k === 'del') {
+    const f = P.floors.find(x => x.id === id), nR = P.rooms.filter(r => r.floor === id).length;
+    ask('Geschoss „' + f.name + '“' + (nR ? ' mit ' + nR + ' Räumen' : '') + ' löschen?', 'Löschen').then(ok => {
+      if (!ok) return;
+      P.floors = P.floors.filter(x => x.id !== id); P.rooms = P.rooms.filter(r => r.floor !== id); P.notes = P.notes.filter(nt => nt.floor !== id);
+      if (UI.floor === id) UI.floor = P.floors[0].id;
+      commit(); setFloor(UI.floor); openFloors();
+    });
+    return;
+  }
+  if (k === 'ov') { UI.overlay = id || null; P.ui = {floor: UI.floor, overlay: UI.overlay}; scheduleSave(); openFloors(); draw(); return; }
+  if (k === 'move') { closeOv(); setView('plan'); setTool('movefloor'); return; }
+}
+function onFloorsChange(e) {
+  const t = e.target; if (!t.dataset.fl) return;
+  const [k, id] = t.dataset.fl.split(':');
+  if (k === 'snapGhost') { P.settings.snapGhost = t.checked; scheduleSave(); return; }
+  const f = P.floors.find(x => x.id === id); if (!f) return;
+  if (k === 'name') { f.name = t.value.trim() || f.name; commit(); renderAll(); }
+  if (k === 'elev') { const v = parseNum(t.value); if (v != null && !isNaN(v) && Math.abs(v) < 200) { f.elev = v; commit(); renderAll(); } else toast('Höhe in Metern, z. B. 2,80'); }
+}
+function openOv(id) { document.querySelectorAll('.ov.on').forEach(o => o.classList.remove('on')); $(id).classList.add('on'); }
+function closeOv() { document.querySelectorAll('.ov').forEach(o => o.classList.remove('on')); }
+function openLog() { openOv('#ovLog'); const el = $('#logTxt'); el.value = Laser.lines.join('\n'); el.scrollTop = el.scrollHeight; }
