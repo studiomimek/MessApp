@@ -141,7 +141,7 @@ function roomRoof(r) {
     return {o, F, wall: o.wall, dg, est: dg.est, pf: {inw: sd.inw, c: sd.c, list: segs.map(sg => ({d0: sg.d0, d1: sg.d1, plane: segPlane(sd.inw, sd.c, sg, {wall: o.wall, dormer: o.id})}))}};
   }).filter(Boolean);
   // Pfetten als Streifen parallel zu ihrer Wand
-  const strips = (r.beams || []).filter(bm => bm.wall < r.walls.length && !out).map(bm => {
+  const strips = (r.beams || []).filter(bm => bm.wall < r.walls.length && !out && !isCross(bm)).map(bm => {
     const bv = beamVals(bm), fr = wallFrame(r, bm.wall);
     return {bm, wall: bm.wall, inw: fr.inw, c: fr.c, d0: bv.x, d1: bv.x + bv.b, z: bv.z, est: bv.est};
   });
@@ -155,10 +155,12 @@ function roomRoof(r) {
   // Flächen nach Höhe: bis zur Dachfläche bzw. Decke, Pfetten bleiben außer Betracht
   const above = (h, k) => clamp(pieces0.reduce((s, pc) => s + Math.abs(polyArea(regionAbove(pc.poly, pc.planes, top, h))), 0) - ded[k], 0, area);
   const a1 = out ? area : above(1, 'a1'), a15 = out ? area : above(1.5, 'a15'), a2 = out ? area : above(2, 'a2');
-  const vol = out ? 0 : Math.max(0, facesVolume(faces) - ded.vol), vol0 = out ? 0 : strips.length ? Math.max(0, facesVolume(faces0) - ded.vol) : vol;   // vol: Luftraum (Pfetten abgezogen), vol0: bis zur Dachfläche
+  const kehl = out ? [] : (r.beams || []).filter(bm => isCross(bm) && bm.wall < r.walls.length).map(bm => kehlGeom(r, bm, {base, pieces0, top}));   // Balken quer (kehl.js)
+  const kvol = kehl.reduce((a, k) => a + k.vol, 0);
+  const vol = out ? 0 : Math.max(0, facesVolume(faces) - ded.vol - kvol), vol0 = out ? 0 : strips.length ? Math.max(0, facesVolume(faces0) - ded.vol) : vol;   // vol: Luftraum (Pfetten abgezogen), vol0: bis zur Dachfläche
   const maxZ = Math.max(0, ...faces0.flatMap(f => f.poly.map(p => f.z(p))));
   const est = sides.some(s => s.est.hk || s.est.a || s.est.kinks) || zones.some(z => z.est.gh || z.est.ga || z.est.kinks) || (isFinite(top) && ti.est);
-  const res = {base, sides, top, topEst: isFinite(top) && ti.est, pieces, pieces0, piecesMain, faces, faces0, strips, zones, slopes, vol, vol0, area, gross, ded, a1, a15, a2, maxZ,
+  const res = {base, sides, top, topEst: isFinite(top) && ti.est, pieces, pieces0, piecesMain, faces, faces0, strips, kehl, zones, slopes, vol, vol0, area, gross, ded, a1, a15, a2, maxZ,
     woflv: out ? area * (r.outF || 0.25) : a2 + 0.5 * (a1 - a2), est, sloped: sides.length > 0 || slopes.length > 0, outside: out};
   roofCache.set(r.id, {key, res, r});
   return res;

@@ -15,6 +15,10 @@ function inkSeg(a, b, color, width) {
   ictx.setTransform(DPR, 0, 0, DPR, 0, 0); ictx.strokeStyle = color; ictx.lineWidth = width; ictx.lineCap = 'round'; ictx.lineJoin = 'round';
   ictx.beginPath(); ictx.moveTo(a[0], a[1]); ictx.lineTo(b[0], b[1]); ictx.stroke(); inkOn = true; return true;
 }
+function inkDot(p, color, width) {
+  if (!ictx) return false;
+  ictx.setTransform(DPR, 0, 0, DPR, 0, 0); ictx.fillStyle = color; ictx.beginPath(); ictx.arc(p[0], p[1], width / 2, 0, 7); ictx.fill(); inkOn = true; return true;
+}
 let CW = 0, CH = 0, DPR = 1, drawQueued = false;
 const V = {s: 60, ox: 200, oy: 500};            // Grundriss: Pixel je Meter, Ursprung
 const SV = {};                                   // Schnittansichten: je Schnitt {s, ox, oy}

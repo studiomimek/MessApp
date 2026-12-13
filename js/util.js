@@ -2,7 +2,7 @@
    Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
 'use strict';
 
-const APP_VERSION = '0.7';
+const APP_VERSION = '0.10';
 const FORMAT_VERSION = 2;   // 2 (0.5): Dach je Wand (walls[i].roof), Pfetten je Raum (r.beams), Decke = r.h
 
 /* =========================================================

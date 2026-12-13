@@ -28,6 +28,7 @@ const LS_KEY = 'messapp.project.v1', LS_BAK = 'messapp.backup.';
 let hist = [], hi = -1, saveT = null, lastBackup = 0;
 
 function commit(label) {
+  if (typeof syncDockDoors === 'function') try { syncDockDoors(); } catch (e) { console.warn(e); }   // gemeinsame Türen angedockter Räume
   P.modified = new Date().toISOString();
   const s = JSON.stringify(P);
   if (hi >= 0 && hist[hi] === s) return;
@@ -37,7 +38,7 @@ function commit(label) {
   scheduleSave();
   updateUndo();
 }
-function undo() { if (hi > 0) { hi--; P = JSON.parse(hist[hi]); afterRestore(); toast('Rückgängig'); } }
+function undo() { if (typeof flushNotes === 'function') flushNotes(); if (hi > 0) { hi--; P = JSON.parse(hist[hi]); afterRestore(); toast('Rückgängig'); } }
 function redo() { if (hi < hist.length - 1) { hi++; P = JSON.parse(hist[hi]); afterRestore(); toast('Wiederholt'); } }
 function afterRestore() {
   if (UI.room && !roomById(UI.room)) UI.room = null;

@@ -5,7 +5,7 @@
 /* =========================================================
    8  Messfelder: einheitlicher Zugriff für Eingabe, Laser und Ablage
    ========================================================= */
-// Pfade: w:<raum>:<i> | h:<raum> | d:<raum>:<id> | o:<raum>:<id>:<w|h|sill|d> | s:<raum>:<id>:<feld> | c:<raum>:<i> | e:<raum>:<einbau>:<x|d|l|t|h|z0|z1>
+// Pfade: w:<raum>:<i> | h:<raum> | fz:<raum> | d:<raum>:<id> | o:<raum>:<id>:<w|h|sill|d> | s:<raum>:<id>:<feld> | c:<raum>:<i> | e:<raum>:<einbau>:<x|d|l|t|h|z0|z1>
 function field(path) {
   if (!path) return null;
   if (path.startsWith('p:')) return photoField(path);   // [Fotos] Maße auf Fotos
@@ -55,6 +55,7 @@ function field(path) {
     }
     return null;
   }
+  if (kind === 'fz') return {kind: 'len', label: 'Fußboden ' + (r.fzDn ? 'tiefer' : 'höher') + ' als ' + (floorOf(r).name || 'Geschoss'), short: 'Höhenunterschied', get: () => r.fz, set: m => { r.fz = m; }};
   if (kind === 'k') {   // Andocken: Wandstärke zwischen den Räumen
     if (!r.dock) return null;
     return {kind: 'len', label: 'Wandstärke zu ' + ((roomById(r.dock.to) || {}).name || 'Nachbarraum'), short: 'Wandstärke', get: () => r.dock.t, set: m => { r.dock.t = m; }, est: () => dockT(r)};
@@ -78,8 +79,13 @@ function field(path) {
   if (kind === 'e') {   // Einbau a: x | d | l | t | h | z0 | z1 (parts.js)
     const pt = (r.parts || []).find(x => x.id === a); return pt ? partField(r, pt, b) : null;
   }
-  if (kind === 'b') {   // Pfette a: x | b | z
+  if (kind === 'b') {   // Pfette a: x | b | z; Balken quer (kehl.js): x | b | z | hb
     const bm = (r.beams || []).find(x => x.id === a); if (!bm) return null;
+    if (isCross(bm)) {
+      const rl = refLetter(r, bm.wall, bm.ref || 'a'), lb = {z: ['Unterkante über Boden', 'Unterkante'], x: ['Abstand längs Wand ' + wallName(r, bm.wall) + ' ab Ecke ' + rl, 'Abstand ab Ecke ' + rl], b: ['Breite', 'Breite'], hb: ['Höhe des Balkens', 'Höhe']}[b]; if (!lb) return null;
+      return {kind: 'len', label: beamName(r, bm) + ': ' + lb[0], short: lb[1], get: () => bm[b], set: m => { bm[b] = m; },
+        est: () => bm[b + 'E'] != null ? bm[b + 'E'] : b === 'b' ? EST.kehlB : b === 'hb' ? EST.kehlH : null};
+    }
     const lb = {z: ['Unterkante über Boden', 'Unterkante'], x: ['Abstand von Wand ' + wallName(r, bm.wall), 'Abstand Wand'], b: ['Breite', 'Breite']}[b]; if (!lb) return null;
     return {kind: 'len', label: beamName(r, bm) + ': ' + lb[0], short: lb[1], get: () => bm[b], set: m => { bm[b] = m; },
       est: () => bm[b + 'E'] != null ? bm[b + 'E'] : b === 'b' ? EST.beamB : null};
@@ -93,7 +99,7 @@ function kinkField(kinks, b, pre) {
   const nr = kinks.indexOf(k) + 1;
   if (kk === 'z') return {kind: 'len', label: pre + 'Knick ' + nr + ' Höhe', short: 'Knick ' + nr + ' Höhe', get: () => k.z, set: m => { k.z = m; }, est: () => k.zE};
   if (kk === 'd') return {kind: 'len', label: pre + 'Knick ' + nr + ' Abstand von der Wand', short: 'Knick ' + nr + ' Abstand', get: () => k.d, set: m => { k.d = m; }, est: () => k.dE};
-  if (kk === 'a') return {kind: 'ang', label: pre + 'Knick ' + nr + ' Neigung darüber', short: 'Neigung darüber', get: () => k.a, set: m => { k.a = m; }, est: () => k.aE};
+  if (kk === 'a') return {kind: 'ang', label: pre + 'Knick ' + nr + ' Neigung danach (fallend: negativ)', short: 'Neigung danach', get: () => k.a, set: m => { k.a = m; }, est: () => k.aE};
   return null;
 }
 const refLetter = (r, wall, ref) => letter(ref === 'a' ? wall : (wall + 1) % r.sketch.length);
@@ -124,7 +130,7 @@ function nextField(path) {
   }
   if (kind === 'e') { const pt = (r.parts || []).find(x => x.id === a); return pt ? partNextField(r, pt, path.split(':')[3]) : null; }
   if (kind === 'b') {
-    const order = ['z', 'x', 'b'], cur = order.indexOf(path.split(':')[3]);
+    const bm = (r.beams || []).find(x => x.id === a), order = bm ? beamOrder(bm) : ['z', 'x', 'b'], cur = order.indexOf(path.split(':')[3]);
     for (let k = cur + 1; k < order.length; k++) { const p = 'b:' + rid + ':' + a + ':' + order[k]; if (field(p) && !field(p).get()) return p; }
     return null;
   }

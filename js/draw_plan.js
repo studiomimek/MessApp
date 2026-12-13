@@ -13,6 +13,7 @@ function drawPlan() {
   const sel = roomById(UI.room);
   planRooms().filter(r => r !== sel).forEach(r => drawRoom(r, false));
   if (sel && !sel.hidden && sel.floor === UI.floor) drawRoom(sel, true);
+  drawVoidsAbove();   // Luftraum: Bodenöffnungen im Geschoss darüber (parts.js)
   drawPhotosPlan();   // [Fotos]
   drawNotes();
   drawToolOverlay();
@@ -85,7 +86,7 @@ function drawBeamsPlan(r) {
       ctx.beginPath(); ctx.moveTo(A0[0], A0[1]); ctx.lineTo(A1[0], A1[1]); ctx.stroke();
       [A0, A1].forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fillStyle = col; ctx.fill(); });
       const mm = lerp(A0, A1, .5);
-      label((st.bm.x.src === 'lock' ? '🔒' : '') + fmtM(mv(st.bm.x)), mm[0], mm[1], {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(A1[0] - A0[0], A1[1] - A0[1])});
+      label((st.bm.x && st.bm.x.src === 'lock' ? '🔒' : '') + fmtM(mv(st.bm.x)), mm[0], mm[1], {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(A1[0] - A0[0], A1[1] - A0[1])});
       ctx.restore();
     }
     if (best && dist(best[0], best[1]) > 70) {
@@ -110,7 +111,7 @@ function segInside(a, b, poly) {
 }
 function wallLabelText(r, sol, i) {
   const m = r.walls[i].len, v = mv(m);
-  if (v != null) return {t: (m.src === 'lock' ? '🔒' : '') + fmtM(v), st: 'meas'};
+  if (v != null) return {t: (m && m.src === 'lock' ? '🔒' : '') + fmtM(v), st: 'meas'};
   if (sol.wallState[i] === 'calc') return {t: fmtM(sol.lens[i]), st: 'calc'};
   return {t: '≈' + fmt(sol.lens[i], 2), st: 'est'};
 }
@@ -131,6 +132,7 @@ function drawRoom(r, selected) {
   // Höhenlinien unter Schrägen (1,0 / 1,5 / 2,0 m)
   if (P.settings.heightLines !== false) drawHeightLines(r);
   drawBeamsPlan(r);
+  drawKehlPlan(r);   // Balken quer zur Wand (kehl.js)
   drawPartsPlan(r, selected);   // Einbauten (parts.js)
   // Umrisse
   ctx.beginPath(); poly(outer); ctx.strokeStyle = '#9b958a'; ctx.lineWidth = 1; ctx.stroke();
@@ -160,10 +162,9 @@ function drawRoom(r, selected) {
   // Wandmaße
   for (let i = 0; i < n; i++) {
     const a = pts[i], b = pts[(i + 1) % n], d = norm(sub(b, a)), inN = mul(outN(d), -1);
-    const A = S[i], B = S[(i + 1) % n];
-    if (dist(A, B) < 24) continue;
+    const A = S[i], B = S[(i + 1) % n], lt = wallLabelText(r, sol, i);
+    if (dist(A, B) < (lt.st === 'meas' ? 6 : 24)) continue;   // feste Maße auch an kurzen Wänden
     const q = sv2(inN), m = lerp(A, B, freeSpot(r, i, sol.lens[i]));
-    const lt = wallLabelText(r, sol, i);
     const isAct = act && act[0] === 'w' && act[1] === r.id && +act[2] === i;
     label(lt.t, m[0] + q[0] * 17, m[1] + q[1] * 17, {rot: readableRot(B[0] - A[0], B[1] - A[1]), color: lt.st === 'est' ? '#9a9a9f' : '#1d1d1f',
       italic: lt.st !== 'meas', weight: lt.st === 'meas' ? 700 : 500, bg: isAct ? '#fff1e8' : 'rgba(255,253,249,.85)', border: isAct ? '#e8590c' : null});
@@ -182,6 +183,14 @@ function drawRoom(r, selected) {
       ctx.beginPath(); ctx.arc(S[i][0], S[i][1], 3, 0, 2 * Math.PI); ctx.fillStyle = '#1d1d1f'; ctx.fill();
       if (r.corners[i].mode === 'fix') label(fmt(r.corners[i].ang, 1) + '°', x + q[0] * 20, y + q[1] * 20, {size: 11, color: '#1c6fd1'});
     }
+  } else {   // feste Winkel auch bei nicht gewähltem Raum
+    for (let i = 0; i < n; i++) {
+      if (r.corners[i].mode !== 'fix') continue;
+      const dp = norm(sub(pts[i], pts[(i - 1 + n) % n])), dn = norm(sub(pts[(i + 1) % n], pts[i]));
+      let bis = norm(add(outN(dp), outN(dn))); if (vlen(add(outN(dp), outN(dn))) < 1e-6) bis = outN(dn);
+      const q = sv2(bis), tt = Math.max(offs[i], offs[(i - 1 + n) % n]) * V.s;
+      label(fmt(r.corners[i].ang, 1) + '°', S[i][0] + q[0] * (tt + 16), S[i][1] + q[1] * (tt + 16), {size: 10, color: '#1c6fd1'});
+    }
   }
   // angedockte Wand: Stärke im Wandstreifen
   if (r.dock && r.dock.wall < n) {
@@ -195,6 +204,7 @@ function drawRoom(r, selected) {
   const st = roomStatus(r), rfA = roomRoof(r), net = rfA.ded && rfA.ded.area > 1e-4;
   label(fmt(net ? rfA.area : sol.area, 2) + ' m²' + (net ? ' netto' : '') + (st.level === 'ok' ? '  ✓' : st.level === 'err' || st.level === 'warn' ? '  ⚠' : ''), c[0], c[1] + 9,
     {size: 12, weight: 500, color: st.level === 'err' ? '#d6336c' : st.level === 'warn' ? '#c77700' : '#555'});
+  if (mv(r.fz) != null) { const dz = roomDz(r); label('Fußboden ' + (dz >= 0 ? '+' : '−') + fmtM(Math.abs(dz)), c[0], c[1] + 26, {size: 11, weight: 600, color: '#fff', bg: '#7048e8'}); }   // Splitlevel / Stufen (0.8)
   ctx.restore();
 }
 // Stelle auf der Wand (0..1) für das Wandmaß, möglichst nicht über einer Öffnung
@@ -251,7 +261,7 @@ function drawOpening(r, o, selected) {
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.strokeStyle = dc; ctx.lineWidth = 3; ctx.stroke();
     const m = lerp(c1, c2, 0.5), mm = lerp(lerp(A, B, .5), m, .5), wv = mv(o.w);
     label(openingName(r, o), mm[0], mm[1] - 9, {size: 12, color: '#fff', bg: DORMER_COL, weight: 700});
-    label(wv != null ? (o.w.src === 'lock' ? '🔒' : '') + fmtM(wv) : '≈' + fmt(sp.w, 2), mm[0], mm[1] + 11, {size: 11, color: wv != null ? '#1c6fd1' : '#9a9a9f', italic: wv == null, bg: 'rgba(255,253,249,.85)'});
+    label(wv != null ? (o.w && o.w.src === 'lock' ? '🔒' : '') + fmtM(wv) : '≈' + fmt(sp.w, 2), mm[0], mm[1] + 11, {size: 11, color: wv != null ? '#1c6fd1' : '#9a9a9f', italic: wv == null, bg: 'rgba(255,253,249,.85)'});
   }
   if (isSel || act) {
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.stroke();
@@ -288,7 +298,7 @@ function drawSectionLine(r, s, selected) {
   const u = sv2(ln.u);
   if (s.pos && s.pos.d && mv(s.pos.d) != null) {   // feste Lage des Schnitts auf der Wand: immer zeigen
     const g = wallGeom(r, s.wall), st = posOnWall(r, s.wall, ln.S);
-    dimAlongWall(g, s.pos.ref === 'b' ? g.L : 0, st, wallT(r, s.wall) + 30 / V.s, (s.pos.d.src === 'lock' ? '🔒' : '') + fmtM(mv(s.pos.d)), col);
+    dimAlongWall(g, s.pos.ref === 'b' ? g.L : 0, st, wallT(r, s.wall) + 30 / V.s, (s.pos.d && s.pos.d.src === 'lock' ? '🔒' : '') + fmtM(mv(s.pos.d)), col);
   }
   label(s.name, A[0] - u[0] * 16, A[1] - u[1] * 16, {size: 12, color: '#fff', bg: col});
   label(s.name, B[0] + u[0] * 16, B[1] + u[1] * 16, {size: 12, color: '#fff', bg: col});
@@ -297,7 +307,7 @@ const sectionIndex = s => { let k = 0; for (const r of P.rooms) for (const x of 
 function drawToolOverlay() {
   const g = typeof G !== 'undefined' ? G : null;
   if (UI.view === 'plan') drawSelExtras();
-  if (g && /^(dragWall|dragVertex|dragBeam|rotRoom|rotSection|dragMulti|dragPart|dragPartSize)$/.test(g.kind) && g.lbl) { const q = w2s(g.lbl.p); label(g.lbl.t, q[0], q[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'}); }
+  if (g && /^(dragWall|dragVertex|dragBeam|rotRoom|rotSection|dragMulti|dragPart|dragPartSize|dragPartVtx)$/.test(g.kind) && g.lbl) { const q = w2s(g.lbl.p); label(g.lbl.t, q[0], q[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'}); }
   if (UI.view === 'plan' && UI.msel.length) {   // per Rahmen gewählte Ecken
     ctx.save();
     mselPts().forEach(q => { const s = w2s(q); ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 7); ctx.fillStyle = 'rgba(28,111,209,.25)'; ctx.fill(); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 2; ctx.stroke(); });
@@ -333,6 +343,7 @@ function drawToolOverlay() {
     S.forEach((p, i) => { ctx.beginPath(); ctx.arc(p[0], p[1], i === 0 ? 9 : 5, 0, 7); ctx.fillStyle = i === 0 ? 'rgba(28,111,209,.25)' : '#1c6fd1'; ctx.fill(); });
     if (T.hover) { const L = dist(T.pts[T.pts.length - 1], T.hover); const h = w2s(T.hover); label('≈' + fmt(L, 2) + ' m', h[0] + 14, h[1] - 14, {size: 12, align: 'left', bg: '#fff'}); }
   }
+  if (T.kind === 'pwall' && T.pts.length) drawPWallTool(T);
   if (T.kind === 'rect' && T.b) {
     const a = w2s(T.a), b = w2s(T.b);
     ctx.setLineDash([6, 4]); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 2; ctx.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.setLineDash([]);

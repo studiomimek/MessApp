@@ -5,8 +5,15 @@
 /* =========================================================
    13  Eingabe: Stift, Finger, Maus
    ========================================================= */
-const ptrs = new Map();
-let G = null, penSeen = false;
+const ptrs = new Map(), ptrType = new Map();
+let G = null, penSeen = false, noteFlushT = null;
+// Notiz-Striche: Speichern und volle Neuzeichnung erst nach einer kurzen Schreibpause (flüssige Handschrift)
+function flushNotes() {
+  if (!noteFlushT) return;
+  clearTimeout(noteFlushT);
+  if (TOOLSTATE && TOOLSTATE.kind === 'note') { noteFlushT = setTimeout(flushNotes, 400); return; }   // schreibt gerade weiter
+  noteFlushT = null; commit(); renderActbar(); draw();
+}
 const cpos = e => { const rc = cv.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
 
 const snapStep = () => curT().s > 140 ? 0.05 : 0.1;
@@ -66,6 +73,7 @@ function hitPlan(p) {
 // Pfette im Grundriss: Kanten (strichpunktiert) oder Fläche des Streifens
 function beamHit(r, p) {
   if (!(r.beams || []).length) return null;
+  const kh = kehlHit(r, p); if (kh) return kh;   // Balken quer (kehl.js)
   const rf = roomRoof(r), w = s2w(p);
   for (const st of rf.strips) {
     for (const dd of [st.d0, st.d1]) {
@@ -124,8 +132,17 @@ function nearestCorner(p, maxPx, roomId) {
 
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
+  // Stift hat Vorrang: Handballen und Finger, die beim Schreiben aufliegen, brechen keinen Strich ab
+  if (e.pointerType === 'touch' && [...ptrType.values()].includes('pen')) return;
+  if (e.pointerType === 'pen' && [...ptrType.values()].some(t => t !== 'pen')) {
+    [...ptrType.keys()].forEach(id => { if (ptrType.get(id) !== 'pen') { ptrs.delete(id); ptrType.delete(id); } });
+    if (G && G.lp) clearTimeout(G.lp);
+    if (G && /^drag|^rot/.test(G.kind)) commit();
+    G = null; if (TOOLSTATE && ['stroke', 'note', 'nbox'].includes(TOOLSTATE.kind)) TOOLSTATE = null;
+  }
   try { cv.setPointerCapture(e.pointerId); } catch (_) {}
   if (e.pointerType === 'pen') penSeen = true;
+  ptrType.set(e.pointerId, e.pointerType);
   if (actx && actx.state === 'suspended') actx.resume();
   const p = cpos(e);
   ptrs.set(e.pointerId, p);
@@ -162,7 +179,10 @@ cv.addEventListener('pointerdown', e => {
   }
   else if (UI.tool === 'note' && !fingerPans && e.button === 0) {
     if (UI.noteMode === 'erase') { G.kind = 'erase'; eraseAt(p); }
-    else { TOOLSTATE = {kind: 'note', pts: [s2w(p)]}; G.kind = 'tool'; }
+    else {
+      TOOLSTATE = {kind: 'note', pts: [s2w(p)]}; G.kind = 'tool';
+      if (!inkDot(p, '#2b4c7e', 2.2)) draw();
+    }
   }
   else if (!sec && ['sketch', 'rect', 'section'].includes(UI.tool) && !fingerPans && e.button === 0) {
     const w = s2w(p);
@@ -174,6 +194,7 @@ cv.addEventListener('pointermove', e => {
   const p = cpos(e);
   if (!ptrs.has(e.pointerId)) {
     if (UI.view === 'plan' && UI.tool === 'corners' && TOOLSTATE && TOOLSTATE.kind === 'corners' && TOOLSTATE.pts.length) { TOOLSTATE.hover = snapCorner(s2w(p)); draw(); }
+    if (UI.view === 'plan' && UI.tool === 'part' && TOOLSTATE && TOOLSTATE.kind === 'pwall' && TOOLSTATE.pts.length) { const r = roomById(TOOLSTATE.room); if (r) { TOOLSTATE.hover = snapPWall(r, s2w(p), TOOLSTATE.pts[TOOLSTATE.pts.length - 1]); draw(); } }
     return;
   }
   e.preventDefault();
@@ -244,7 +265,8 @@ cv.addEventListener('pointermove', e => {
       else if (sel && h.kind === 'part') { const g2 = startPartDrag(h, G.p0); if (g2) G = g2; else pan(); }
       else if (sel && h.kind === 'beam') {
         const r = roomById(h.room), bm = r.beams.find(x => x.id === h.id);
-        if (mv(bm.x) != null) { toast('Abstand der Pfette ist gemessen. Zum Verschieben den Wert löschen.'); pan(); }
+        if (mv(bm.x) != null) { toast('Abstand ' + (isCross(bm) ? 'des Balkens' : 'der Pfette') + ' ist gemessen. Zum Verschieben den Wert löschen.'); pan(); }
+        else if (isCross(bm)) G = {kind: 'dragBeam', room: r.id, id: bm.id, w0: s2w(G.p0), x0: kehlVals(bm).x, inw: mul(wallGeom(r, bm.wall).d, bm.ref === 'b' ? -1 : 1), cross: true};   // längs der Wand
         else G = {kind: 'dragBeam', room: r.id, id: bm.id, w0: s2w(G.p0), x0: beamVals(bm).x, inw: wallFrame(r, bm.wall).inw};
       }
       else if (sel && h.kind === 'wall') {
@@ -303,12 +325,12 @@ cv.addEventListener('pointermove', e => {
     let v = dot(sub(s2w(p), g.a), g.d) + G.off; if (snapOn()) v = Math.round(v / 0.05) * 0.05;
     s.pos = {t: clamp(v / g.L, 0.01, 0.99)}; draw();
   }
-  else if (G.kind === 'dragPart' || G.kind === 'dragPartSize') partDragMove(p);
+  else if (G.kind === 'dragPart' || G.kind === 'dragPartSize' || G.kind === 'dragPartVtx') partDragMove(p);
   else if (G.kind === 'dragBeam') {
     const r = roomById(G.room), bm = r.beams.find(x => x.id === G.id);
     let x = G.x0 + dot(sub(s2w(p), G.w0), G.inw); if (snapOn()) x = Math.round(x * 20) / 20;
-    bm.xE = Math.round(clamp(x, 0, 30) * 1000) / 1000;
-    G.lbl = {p: s2w(p), t: beamName(r, bm) + ': Abstand ≈' + fmt(bm.xE, 2) + ' m'}; draw();
+    bm.xE = Math.round(clamp(x, 0, 60) * 1000) / 1000;
+    G.lbl = {p: s2w(p), t: beamName(r, bm) + ': Abstand ' + (G.cross ? 'längs ' : '') + '≈' + fmt(bm.xE, 2) + ' m'}; draw();
   }
   else if (G.kind === 'dragRoom') {
     const r = roomById(G.room); let d = sub(s2w(p), G.w0);
@@ -320,14 +342,15 @@ cv.addEventListener('pointermove', e => {
 }, {passive: false});
 function endPointer(e, cancel) {
   const p = cpos(e);
-  ptrs.delete(e.pointerId);
+  if (!ptrs.has(e.pointerId)) return;   // nicht verfolgter Zeiger (z. B. Handballen beim Schreiben)
+  ptrs.delete(e.pointerId); ptrType.delete(e.pointerId);
   ghostMark = null;
   if (!G) return;
   if (G.kind === 'pinch') { if (!ptrs.size) G = null; else { const q = [...ptrs.values()][0]; G = UI.view === 'plan' ? {kind: 'pan', p0: q, V0: {...V}} : null; } return; }
   const g = G; G = null;
   if (g.lp) clearTimeout(g.lp);
   if (g.kind === 'fence') { if (!cancel) finishFence(g); draw(); return; }
-  if (g.kind === 'tool') { if (cancel) { TOOLSTATE = null; draw(); } else finishTool(); return; }
+  if (g.kind === 'tool') { if (cancel && !(TOOLSTATE && TOOLSTATE.kind === 'note')) { TOOLSTATE = null; draw(); } else finishTool(); return; }   // abgebrochener Notiz-Strich bleibt
   if (g.kind === 'erase') { if (g.erased) commit(); TOOLSTATE = null; draw(); return; }
   if (g.kind === 'dragFloor') { if (g.moved) { commit(); renderAll(); } return; }
   if (g.kind === 'press' && !g.moved && !cancel) { onTap(g.p0, g.hit); return; }
@@ -495,12 +518,13 @@ function dragSec(p) {
   else if (h.kind === 'a' || h.kind === 'ga') {
     const dd = dOf(t) - h.d0; if (dd < 0.02) return;
     const v0 = Math.atan2(z - h.z0, dd) / DEG, flat = h.kind === 'ga' || !!h.kink;
-    const v = clamp(snapA(v0), flat ? 0 : 3, 85);
+    const v = clamp(snapA(v0), h.kink ? -60 : flat ? 0 : 3, 85);   // nach einem Knick auch fallend
     if (h.kink) h.kink.aE = v;
     else if (h.kind === 'a') ensureRoof(r, h.wall).aE = v;
     else if (o) o.gaE = v;
     txt = (h.kind === 'ga' && !h.kink ? 'Gaubendach ≈' : 'Neigung ≈') + fmtA(v) + '°';
   }
+  else if (h.kind === 'bk') { const bm = h.bm; bm.zE = clamp(snapL(z), 0.3, 12); txt = beamName(r, bm) + ' UK ≈' + fmtM(bm.zE); }   // Balken quer: Unterkante
   else if (h.kind === 'bm' || h.kind === 'bb') {
     const bm = h.bm, z0w = (T.oy - G.p0[1]) / T.s, t0w = (G.p0[0] - T.ox) / T.s, dd = Math.abs(h.wa.k) > 0.05 ? dOf(t) - dOf(t0w) : 0;
     if (h.kind === 'bm') {
@@ -677,9 +701,13 @@ function finishTool() {
   if (T.kind === 'section' && T.b) { finishSection(T.a, T.b); return; }
   if (T.kind === 'nbox') { finishNoteBox(T); return; }
   if (T.kind === 'note') {
-    if (T.pts.length < 2) { draw(); return; }
-    const pts = rdp(T.pts, 0.8 / curT().s).map(q => [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000]);
-    P.notes.push(Object.assign({id: uid()}, noteBase(), {pts})); commit(); renderActbar(); draw(); return;
+    const R = q => [Math.round(q[0] * 10000) / 10000, Math.round(q[1] * 10000) / 10000];
+    let pts = T.pts.length < 2 ? [T.pts[0], add(T.pts[0], [0.6 / curT().s, 0])] : rdp(T.pts, 0.6 / curT().s);   // kurzer Tupfer (i-Punkt) bleibt als Punkt
+    pts = pts.map(R); if (pts.length < 2) pts.push(add(pts[0], [0.0005, 0]));
+    P.notes.push(Object.assign({id: uid()}, noteBase(), {pts}));
+    if (noteFlushT) clearTimeout(noteFlushT);
+    noteFlushT = setTimeout(flushNotes, 650);   // Strich bleibt bis dahin auf der Strich-Ebene stehen
+    return;
   }
   draw();
 }
@@ -696,6 +724,7 @@ function finishSection(a, b) {
   addSection(r, hit.j, t, snapSectionAngle(hit.rel));
 }
 function onTap(p, hit) {
+  if (UI.view === '3d') { tap3D(p); return; }   // Bauteil wählen (edit_3d.js)
   if (UI.view === 'plan') {
     const t = UI.tool;
     if (t === 'select') return tapSelect(hit, p);
@@ -716,6 +745,7 @@ function onTap(p, hit) {
       if (!w) { toast('Bitte direkt auf eine Wand tippen'); return; }
       UI.room = w.r.id; addOpening(w.r, t, w.i, clamp(w.t, 0.05, 0.95)); return;
     }
+    if (t === 'part' && (UI.partKind || 'wall') === 'wall') { pwallTap(p); return; }   // Wand als Linienzug (parts.js)
     if (t === 'part') {
       const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
       if (!r) { toast('In den Raum tippen, wo die Wand, Stütze, Schräge oder Bodenöffnung liegt'); return; }
@@ -723,7 +753,8 @@ function onTap(p, hit) {
     }
     if (t === 'beam') {
       const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
-      if (!r) { toast('In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft'); return; }
+      if (!r) { toast(UI.beamKind === 'kb' ? 'In den Raum tippen, wo der Balken liegt' : 'In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft'); return; }
+      if (UI.beamKind === 'kb') { addKehlAt(r, w); return; }   // Kehlbalken quer zur Wand (kehl.js)
       const pts = solveRoom(r).pts, n = pts.length; let best = null;
       pts.forEach((a, i) => { const sd = segDist(w, a, pts[(i + 1) % n]); if (!best || sd.d < best.d) best = {i, d: sd.d}; });
       const fr = wallFrame(r, best.i), x = Math.max(0, dot(w, fr.inw) - fr.c);
@@ -763,7 +794,7 @@ function onTap(p, hit) {
     const own = secHitAt(p);
     if (!own && !UI.ssel && !UI.note) return;
     UI.note = null; UI.ssel = own;
-    if (own && own.kind === 'beam') UI.active = firstOpen('b:' + f.r.id + ':' + own.id + ':', ['z', 'x', 'b']);
+    if (own && own.kind === 'beam') { const bm = (f.r.beams || []).find(x => x.id === own.id); UI.active = firstOpen('b:' + f.r.id + ':' + own.id + ':', bm ? beamOrder(bm) : ['z', 'x', 'b']); }
     renderAll();
   }
 }
@@ -829,6 +860,7 @@ function dragMulti(p) {
 function secCreate(r, s, t, p) {
   const pr = sectionProfile(r, s); if (!pr) return;
   const w = s2w(p), tt = clamp(w[0], 0, pr.W), z = Math.max(0, w[1]);
+  if (t === 'beam' && UI.beamKind === 'kb') { secAddKehl(r, s, pr, z); return; }   // Kehlbalken längs des Schnitts
   if (t === 'beam') {
     const sg = pr.prof.find(q => tt >= q.t0 - 1e-6 && tt <= q.t1 + 1e-6), o = sg ? segOwner(pr.rf, sg.pl) : null;
     let wall = o && (o.kind === 'roof' || o.kind === 'dormer') ? o.wall : pr.ends[tt < pr.W / 2 ? 'L' : 'R'].wall;

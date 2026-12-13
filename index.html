@@ -6,8 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>MessApp – Aufmaß</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/messapp.css?v=0.7">
-<link rel="stylesheet" href="css/fotos_pdf.css?v=0.7">
+<link rel="stylesheet" href="css/messapp.css?v=0.10">
+<link rel="stylesheet" href="css/fotos_pdf.css?v=0.10">
 </head>
 <body>
 <header id="bar">
@@ -77,6 +77,7 @@
   <div class="row"><label>Nachkommastellen</label><div class="seg" id="sDec"><button data-v="2">2 (cm)</button><button data-v="3">3 (mm)</button></div></div>
   <div class="row"><label>Standard-Wandstärke (m)</label><input class="txt" id="sWallT" inputmode="decimal" style="width:120px"></div>
   <div class="row"><label>Standard-Raumhöhe (m)</label><input class="txt" id="sRoomH" inputmode="decimal" style="width:120px"></div>
+  <div class="row"><label>Standard-Dachstärke (m)</label><input class="txt" id="sRoofT" inputmode="decimal" style="width:120px"></div>
   <div class="row"><label>„Messen“-Knopf misst ab</label><div class="seg" id="sRef"><button data-v="back">Hinterkante</button><button data-v="front">Vorderkante</button></div></div>
   <label class="chk"><input type="checkbox" id="sSound"> Ton, wenn ein Messwert ankommt</label>
   <label class="chk"><input type="checkbox" id="sAuto"> Laser automatisch wieder verbinden</label>
@@ -102,11 +103,13 @@
     <li><b>Messen und weiter:</b> Das orange Feld ist das Ziel. Am Laser messen: der Wert landet dort, dann springt das Ziel weiter. <b>Zahl antippen</b> (in der Zeichnung oder rechts): kleines Feld öffnet sich, jetzt messen oder direkt eintippen und ✓.</li>
     <li><b>Schloss:</b> sperrt den angezeigten Wert (z. B. eine geschätzte Wandlänge oder den Abstand eines Fensters). Gesperrte und gemessene Werte bleiben fest und stehen immer in der Zeichnung (mit 🔒, wenn gesperrt); Schloss nochmal antippen gibt sie frei.</li>
     <li><b>Öffnungen:</b> Tür, Fenster oder Gaube auf die Wand tippen. Bei der Tür Aufschlag (innen/außen) und Anschlag (DIN links/rechts) wählen. <b>Dachfenster:</b> in der Fenster-Karte „Dachfenster“ wählen (oder Wand antippen → „+ Dachfenster“, oder im Schnitt mit „Fenster“ auf die Dachschräge tippen); dann Breite, Länge in der Schräge und Unterkante über Boden messen.</li>
-    <li><b>Einbauten im Raum:</b> Werkzeug „Einbau“ und in den Raum tippen. Rechts die Art wählen: Wand (Innenwand, Vormauerung, Schornstein), Stütze, Schräge (z. B. Unterseite einer Treppe, mit Höhe an beiden Enden) oder Bodenöffnung (Treppenauge, Luftraum). Maße: Länge längs und Tiefe quer zur Bezugswand, Abstand von der Wand und Abstand längs ab einer Ecke. Gewählt ziehen verschiebt, der Kreis an der Ecke ändert die Größe. Wände, Stützen und Bodenöffnungen werden von der Fläche abgezogen, Schrägen begrenzen die Höhe wie ein Dach.</li>
-    <li><b>Balkon, Terrasse, Dachterrasse:</b> als eigenen Raum zeichnen, in der Raum-Karte „Außen“ wählen (Wohnfläche zu 1/4 oder 1/2, ohne Decke und Volumen) und über die gemeinsame Tür andocken.</li>
-    <li><b>Schnitt:</b> „Schnitt“ quer durch den Raum ziehen. Der Schnitt zeigt den wahren Schnitt durch den Raum: Schrägen, Knicke, Gauben, Pfetten, Fenster und Türen. Bauteil antippen (Dach, Gaube, Pfette, Fenster, Decke): es wird orange, rechts erscheint seine Karte, und erst dann lassen sich ungemessene Werte an den Kreisen ziehen (Schätzwert ≈). Kniestock und Neigung gehören zur Wand, gelten also für den ganzen Raum. „+ Knick (Dach teilen)“ in der Dach- oder Gauben-Karte teilt eine Schräge in zwei Neigungen; die Lage des Knicks geht über die Höhe oder über den Abstand von der Wand (für flache Stücke, z. B. Decke in der Gaube oder Mansarde, Neigung 0°). Im Schnitt legen die Werkzeuge links Tür, Fenster, Gaube, Pfette und Foto an wie im Grundriss. Trifft der Schnitt eine schräge Wand, steht die Neigung quer zur Wand (wahrer Wert) dabei.</li>
-    <li><b>Pfette / Balken:</b> Im Grundriss Werkzeug „Pfette“ und in den Raum tippen (nahe der Wand, zu der sie parallel läuft), oder im Schnitt in der Dach-Karte „+ Pfette an dieser Wand“. Dann Unterkante über dem Boden, Abstand von der Wand und Breite messen (oder die Kreise ziehen). In der Pfetten-Karte lassen sich Wand und Art (Fußpfette, Mittelpfette, Firstpfette, Balken, Unterzug) ändern. Flächen nach WoFlV und Höhenlinien zählen bis zur Dachfläche, beim Raumvolumen wird die Pfette abgezogen.</li>
+    <li><b>Einbauten im Raum:</b> Werkzeug „Einbau“, unten die Art wählen. <b>Wand</b> (Innenwand, Vormauerung, Schornstein) wird als Linienzug gezeichnet: Anfang antippen (nahe der Raumwand rastet er auf die Wand), dann jeden Knick, zum Schluss den letzten Punkt noch einmal antippen oder „Fertig“. Die Linie ist eine Wandseite; rechts je Stück Länge und Richtung (0° = parallel zur Bezugswand, 90° = quer), die Stärke (mit „auf der anderen Seite“ umklappen), Anfang mit Abstand von der Wand und längs ab Ecke, „+ Knick“ hängt ein Stück an. Gewählt ziehen verschiebt die Wand, die Kreise an den Knicken ändern Länge und Richtung. <b>Stütze, Schräge</b> (z. B. Unterseite einer Treppe, Höhe an beiden Enden) und <b>Bodenöffnung</b> (Treppenauge, Luftraum): in den Raum tippen, dann Länge längs und Tiefe quer zur Bezugswand, Abstand von der Wand und längs ab einer Ecke. Wände, Stützen und Bodenöffnungen werden von der Fläche abgezogen, Schrägen begrenzen die Höhe wie ein Dach. Eine Bodenöffnung erscheint im Geschoss darunter als „Luftraum“. <b>Objekt</b> (für alles andere, z. B. Kamin, Einbauschrank, Podest, Lüftungskanal): Name eintragen, Form Quader oder Zylinder, dann Länge, Breite, Höhe und Höhe über Boden messen; „abziehen“ zieht es von Fläche, Wohnfläche und Volumen ab. In Rhino liegt es als eigener Körper mit seinem Namen auf „Einbauten_3D“.</li>
+    <li><b>Balkon, Terrasse, Dachterrasse:</b> als eigenen Raum zeichnen, in der Raum-Karte „Außen“ wählen (Wohnfläche zu 1/4 oder 1/2, ohne Decke und Volumen) und andocken; die Tür in der gemeinsamen Wand erscheint dann in beiden Räumen.</li>
+    <li><b>Fußboden höher oder tiefer:</b> In der Raum-Karte bei „Fußboden“ „höher“ oder „tiefer“ wählen und den Unterschied zum Geschoss messen (z. B. drei Stufen). Gilt für Schnitt, 3D und Rhino.</li>
+    <li><b>Schnitt:</b> „Schnitt“ quer durch den Raum ziehen. Der Schnitt zeigt den wahren Schnitt durch den Raum: Schrägen, Knicke, Gauben, Pfetten, Fenster und Türen. Bauteil antippen (Dach, Gaube, Pfette, Fenster, Decke): es wird orange, rechts erscheint seine Karte, und erst dann lassen sich ungemessene Werte an den Kreisen ziehen (Schätzwert ≈). Kniestock und Neigung gehören zur Wand, gelten also für den ganzen Raum. „+ Knick (Dach teilen)“ in der Dach- oder Gauben-Karte teilt eine Schräge in zwei Neigungen; die Lage des Knicks geht über die Höhe oder über den Abstand von der Wand (für flache Stücke, z. B. Decke in der Gaube oder Mansarde, Neigung 0°). Nach einem Knick kann es auch fallend weitergehen („Danach: fallend“, negative Neigung). Dach, Gaubendach und Decke haben eine Stärke (Standard 0,30 / 0,20 m, in der Dach-, Gauben- und Decken-Karte änderbar, Vorgabe unter Einstellungen); Dachfenster sitzen darin. Im Schnitt legen die Werkzeuge links Tür, Fenster, Gaube, Balken und Foto an wie im Grundriss. Trifft der Schnitt eine schräge Wand, steht die Neigung quer zur Wand (wahrer Wert) dabei.</li>
+    <li><b>Balken:</b> Werkzeug „Balken“, unten „Kehlbalken (quer durch den Raum)“ wählen und in den Raum tippen: der Balken läuft quer zur nächsten Wand mit Schräge von Schräge zu Schräge. Unterkante, Abstand längs ab Ecke, Breite und Höhe messen; „+ weiterer Balken daneben“ legt den nächsten an. <b>Pfette:</b> unten „Pfette (parallel zur Wand)“ und in den Raum tippen (nahe der Wand, zu der sie parallel läuft), oder im Schnitt in der Dach-Karte „+ Pfette an dieser Wand“. Dann Unterkante über dem Boden, Abstand von der Wand und Breite messen (oder die Kreise ziehen). In der Pfetten-Karte lassen sich Wand und Art (Fußpfette, Mittelpfette, Firstpfette, Balken, Unterzug) ändern. Flächen nach WoFlV und Höhenlinien zählen bis zur Dachfläche, beim Raumvolumen wird die Pfette abgezogen.</li>
     <li><b>Drehen:</b> Raum antippen, dann den Kreis über dem Raum ziehen (rastet bei 15°) oder rechts „Raum drehen“. Schnittlinie antippen und ihren Kreis ziehen (rastet auf rechtwinklig zur Wand), oder in der Schnitt-Karte „⟂ zur Wand rechts“, um den Schnitt auf die gegenüberliegende Wand zu setzen.</li>
+    <li><b>Bearbeiten in 3D:</b> In der 3D-Ansicht ein Bauteil antippen (Wand, Dach, Decke, Boden, Fenster, Tür, Gaube, Dachfenster, Einbau, Objekt, Pfette, Kehlbalken, Schnitt). Es wird orange hervorgehoben, rechts erscheint seine Karte: dort messen oder eintippen wie im Grundriss. Nochmal an dieselbe Stelle tippen wählt das Teil dahinter (z. B. erst die Schräge, dann den Boden). Vorne liegende Außenwände sind fast durchsichtig und kommen erst nach den Teilen dahinter; zum Wählen die Ansicht drehen. Knöpfe oben in der Karte: „Im Grundriss“ springt mit derselben Auswahl in den Grundriss, „Schnitt S1“ öffnet einen Schnitt, der das Teil trifft, „+ Schnitt hier“ legt einen Schnitt quer durch das Teil an, „Heranzoomen“ holt es nah heran. Zurück in 3D bleibt die Ansicht wie vorher. Verschieben und Zeichnen geht weiter nur im Grundriss und im Schnitt. Raumname in der Liste antippen wählt den Raum.</li>
     <li><b>Räume ein-/ausblenden:</b> rechts „Räume“ oder in 3D über das Auge, dort auch ein ganzes Geschoss.</li>
     <li><b>Geschosse:</b> Knopf oben links (Geschossname) tippen: Geschoss anlegen, umbenennen, Höhenlage eintragen, ein anderes Geschoss halbtransparent einblenden und das ganze Geschoss verschieben, bis es passt.</li>
     <li><b>Räume andocken:</b> Wand des neuen Raums antippen → „An Nachbarraum andocken …“ → Wand des Nachbarraums antippen. Wandstärke dazwischen eintragen. Danach den Raum entlang der Wand ziehen oder besser eine Tür der Nachbarwand verbinden und ihren Abstand auch in diesem Raum messen: dann sitzt er fest und wandert mit, wenn sich der Nachbar ändert.</li>
@@ -122,31 +125,33 @@
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
 <div id="toast"></div>
 <!-- Programmteile in dieser Reihenfolge laden (alle teilen sich den globalen Namensraum) -->
-<script src="js/util.js?v=0.7"></script>
-<script src="js/geometry.js?v=0.7"></script>
-<script src="js/model.js?v=0.7"></script>
-<script src="js/solver.js?v=0.7"></script>
-<script src="js/section.js?v=0.7"></script>
-<script src="js/roof.js?v=0.7"></script>
-<script src="js/parts.js?v=0.7"></script>
-<script src="js/state.js?v=0.7"></script>
-<script src="js/fields.js?v=0.7"></script>
-<script src="js/laser.js?v=0.7"></script>
-<script src="js/draw_base.js?v=0.7"></script>
-<script src="js/draw_plan.js?v=0.7"></script>
-<script src="js/draw_section.js?v=0.7"></script>
-<script src="js/draw_3d.js?v=0.7"></script>
-<script src="js/ui_tools.js?v=0.7"></script>
-<script src="js/ui_panel.js?v=0.7"></script>
-<script src="js/ui_quick.js?v=0.7"></script>
-<script src="js/ui_edit.js?v=0.7"></script>
-<script src="js/input.js?v=0.7"></script>
-<script src="js/export_rhino.js?v=0.7"></script>
-<script src="js/pdf_writer.js?v=0.7"></script>
-<script src="js/photo_store.js?v=0.7"></script>
-<script src="js/photos.js?v=0.7"></script>
-<script src="js/photo_view.js?v=0.7"></script>
-<script src="js/pdf_sheet.js?v=0.7"></script>
-<script src="js/app.js?v=0.7"></script>
+<script src="js/util.js?v=0.10"></script>
+<script src="js/geometry.js?v=0.10"></script>
+<script src="js/model.js?v=0.10"></script>
+<script src="js/solver.js?v=0.10"></script>
+<script src="js/section.js?v=0.10"></script>
+<script src="js/roof.js?v=0.10"></script>
+<script src="js/parts.js?v=0.10"></script>
+<script src="js/kehl.js?v=0.10"></script>
+<script src="js/state.js?v=0.10"></script>
+<script src="js/fields.js?v=0.10"></script>
+<script src="js/laser.js?v=0.10"></script>
+<script src="js/draw_base.js?v=0.10"></script>
+<script src="js/draw_plan.js?v=0.10"></script>
+<script src="js/draw_section.js?v=0.10"></script>
+<script src="js/draw_3d.js?v=0.10"></script>
+<script src="js/edit_3d.js?v=0.10"></script>
+<script src="js/ui_tools.js?v=0.10"></script>
+<script src="js/ui_panel.js?v=0.10"></script>
+<script src="js/ui_quick.js?v=0.10"></script>
+<script src="js/ui_edit.js?v=0.10"></script>
+<script src="js/input.js?v=0.10"></script>
+<script src="js/export_rhino.js?v=0.10"></script>
+<script src="js/pdf_writer.js?v=0.10"></script>
+<script src="js/photo_store.js?v=0.10"></script>
+<script src="js/photos.js?v=0.10"></script>
+<script src="js/photo_view.js?v=0.10"></script>
+<script src="js/pdf_sheet.js?v=0.10"></script>
+<script src="js/app.js?v=0.10"></script>
 </body>
 </html>

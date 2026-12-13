@@ -34,7 +34,7 @@ function drawSection(id) {
   const col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length];
   let T = SV[id];
   if (!T || T.W !== W || T.cw !== CW || T.ch !== CH) {
-    const x0 = -tL - 0.6, x1 = W + tR + 0.6, z0 = -0.5, z1 = pr.maxZ + 0.7;
+    const x0 = -tL - 0.6, x1 = W + tR + 0.6, z0 = -0.5, z1 = pr.maxZ + 0.7 + P.settings.roofT;
     const sc = Math.min((CW - 120) / (x1 - x0), (CH - 110) / (z1 - z0));
     T = SV[id] = {s: sc, ox: CW / 2 - (x0 + x1) / 2 * sc, oy: CH / 2 + (z0 + z1) / 2 * sc + 10, W, cw: CW, ch: CH};
   }
@@ -46,7 +46,7 @@ function drawSection(id) {
   const placed = [];
   const tlab = (txt, x, y, path, own, isEst, align = 'center', color = '#1c6fd1', size = 12) => {
     const act = UI.active === path || QE.path === path;
-    { let fm = null; try { const f = path && field(path); fm = f && f.get(); } catch (e) {} if (fm && fm.src === 'lock') txt = '🔒' + txt; }   // gesperrte Werte immer erkennbar
+    { let fm = null; try { const f = path && field(path); fm = f && f.get(); } catch (e) {} if (fm && fm.src === 'lock' && !txt.includes('🔒')) txt = '🔒' + txt; }   // gesperrte Werte immer erkennbar
     ctx.font = (isEst ? 'italic ' : '') + (isEst ? 400 : 700) + ' ' + size + 'px -apple-system, Segoe UI, sans-serif';
     const w0 = ctx.measureText(txt).width + 8, x0 = align === 'left' ? x - 4 : align === 'right' ? x - w0 + 4 : x - w0 / 2;
     const hit = yy => placed.some(q => x0 < q[2] && x0 + w0 > q[0] && yy - 11 < q[3] && yy + 11 > q[1]);
@@ -72,6 +72,7 @@ function drawSection(id) {
   // Boden und Hilfslinien
   ctx.fillStyle = '#e7e3db'; ctx.fillRect(X(-tL - 0.6), Z(0), (W + tL + tR + 1.2) * T.s, 0.22 * T.s);
   ctx.beginPath(); ctx.moveTo(X(-tL - 0.6), Z(0)); ctx.lineTo(X(W + tR + 0.6), Z(0)); ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 2; ctx.stroke();
+  if (mv(r.fz) != null) { const dz = roomDz(r); label('Fußboden ' + (dz >= 0 ? '+' : '−') + fmtM(Math.abs(dz)) + ' zu ' + (floorOf(r).name || 'Geschoss'), X(-tL - 0.6) + 4, Z(0) + 0.11 * T.s, {size: 11, weight: 600, color: '#fff', bg: '#7048e8', align: 'left'}); }
   const opsSec = sectionOpenings(r, s, ln), hlLeft = !opsSec.some(op => op.k === 'L');   // Beschriftung der Hilfslinien dort, wo keine Fenstermaße stehen
   [1, 2].forEach(h => {
     ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.moveTo(X(0), Z(h)); ctx.lineTo(X(W), Z(h)); ctx.strokeStyle = '#c9c4ba'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
@@ -90,6 +91,15 @@ function drawSection(id) {
     if (lm.length > 1) { ctx.beginPath(); poly(lm.map(pt), false); ctx.setLineDash([5, 4]); ctx.strokeStyle = '#b08968'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
     if (own && own.kind === 'dormer') secHits.push({own: {kind: 'dormer', id: own.id}, poly: pg.map(pt), score: 6});
   });
+  // Dachstärke: Band über Dach, Gaubendach und Decke (wie die Wandstärke), Außenkante dünn
+  const band = roofBand(r, pr, tL, tR);
+  if (band) {
+    ctx.beginPath(); poly(band.poly.map(pt)); ctx.fillStyle = '#ddd6c8'; ctx.fill();
+    ctx.save(); ctx.clip(); ctx.beginPath();
+    for (let k = -CW; k < CW + CH; k += 7) { ctx.moveTo(k, 0); ctx.lineTo(k + CH, CH); }
+    ctx.strokeStyle = 'rgba(155,149,138,.35)'; ctx.lineWidth = 0.8; ctx.stroke(); ctx.restore();
+    ctx.beginPath(); poly(band.outer.map(pt), false); ctx.strokeStyle = '#8a8478'; ctx.lineWidth = 1.2; ctx.stroke();
+  }
   // geschnittene Wände
   const hL = pr.pts[1][1], hR = pr.pts[pr.pts.length - 2][1];
   [['L', -tL, tL, hL], ['R', W, tR, hR]].forEach(([k, xa, tw, hh]) => {
@@ -156,7 +166,8 @@ function drawSection(id) {
       }
     }
   });
-  drawPartsSection(r, pr, {X, Z, tlab, s: T.s});   // Einbauten und Dachfenster (parts.js), unter den Beschriftungen
+  drawPartsSection(r, pr, {X, Z, tlab, s: T.s});
+  drawKehlSection(r, pr, {X, Z, tlab, dimV, s: T.s});   // Balken quer, z. B. Kehlbalken (kehl.js)   // Einbauten und Dachfenster (parts.js), unter den Beschriftungen
   // --- Beschriftung je Abschnitt: Neigungen, Knicke, Decke, Gaubendach ---
   const groups = new Map();
   pr.prof0.forEach(sg => { const o = segOwner(rf, sg.pl), key = ownKey(o) + '#' + (o.seg || 0); if (!groups.has(key)) groups.set(key, {o, list: []}); groups.get(key).list.push(sg); });
@@ -234,7 +245,7 @@ function drawSection(id) {
   // waagrechte Lage der Knicke
   const kx = pr.line0.filter(p => p[1] > 0 && p[0] > 1e-3 && p[0] < W - 1e-3).map(p => p[0]).filter((x, i, A) => i === 0 || x - A[i - 1] > 1e-3);
   if (kx.length) {
-    const xs = [0, ...kx, W], yk = Z(pr.maxZ) - 22;
+    const xs = [0, ...kx, W], yk = Z(band ? Math.max(pr.maxZ, ...band.outer.filter(q => q[0] >= 0 && q[0] <= W).map(q => q[1])) : pr.maxZ) - 16;
     ctx.beginPath(); ctx.moveTo(X(0), yk); ctx.lineTo(X(W), yk); ctx.strokeStyle = '#b3ada3'; ctx.lineWidth = 1; ctx.stroke();
     xs.forEach(x => { ctx.beginPath(); ctx.moveTo(X(x), yk - 4); ctx.lineTo(X(x), yk + 4); ctx.stroke(); });
     for (let i = 0; i < xs.length - 1; i++) if ((xs[i + 1] - xs[i]) * T.s > 40) label(fmt(xs[i + 1] - xs[i], 2), X((xs[i] + xs[i + 1]) / 2), yk - 10, {size: 11, weight: 500, color: '#8a847a'});
@@ -279,6 +290,7 @@ function sectionHandles(r, pr, X, Z) {
     H('top', (sg.t0 + sg.t1) / 2, sg.z0, {});
   } else if (sel.kind === 'beam') {
     const bm = (r.beams || []).find(x => x.id === sel.id); if (!bm) return out;
+    if (isCross(bm)) return kehlHandles(r, pr, X, Z, bm);
     const bv = beamVals(bm), wa = wallAlong(r, bm.wall, pr.ln); if (Math.abs(wa.k) < 0.05) { if (mv(bm.z) == null) H('bm', pr.W / 2, bv.z, {bm, wa, bv}); return out; }
     const tOf = d => (d - wa.dS) / wa.k;
     if (mv(bm.x) == null || mv(bm.z) == null) H('bm', clamp(tOf(bv.x + bv.b / 2), 0, pr.W), bv.z, {bm, wa, bv});

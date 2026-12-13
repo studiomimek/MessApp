@@ -28,7 +28,7 @@ function openProjectFile(file) {
 function openSettings() {
   openOv('#ovSettings');
   $('#sName').value = P.name; $('#sFloor').value = (P.floors.find(f => f.id === UI.floor) || P.floors[0]).name;
-  $('#sWallT').value = fmt(P.settings.wallT, 3); $('#sRoomH').value = fmt(P.settings.roomH, 2);
+  $('#sWallT').value = fmt(P.settings.wallT, 3); $('#sRoomH').value = fmt(P.settings.roomH, 2); $('#sRoofT').value = fmt(P.settings.roofT, 3);
   $('#sSound').checked = P.settings.sound; $('#sAuto').checked = P.settings.autoConnect; $('#sAwake').checked = P.settings.keepAwake; $('#sHL').checked = P.settings.heightLines !== false;
   document.querySelectorAll('#sDec button').forEach(b => b.classList.toggle('on', +b.dataset.v === P.settings.decimals));
   document.querySelectorAll('#sRef button').forEach(b => b.classList.toggle('on', b.dataset.v === P.settings.measRef));
@@ -39,6 +39,7 @@ function applySettings() {
   { const cf = P.floors.find(f => f.id === UI.floor) || P.floors[0]; cf.name = $('#sFloor').value.trim() || cf.name; }
   if (wt > 0 && wt < 2) P.settings.wallT = wt;
   if (rh > 1 && rh < 10) P.settings.roomH = rh;
+  { const rt = parseNum($('#sRoofT').value); if (rt >= 0 && rt < 2) P.settings.roofT = rt; }
   const dec = document.querySelector('#sDec button.on'); if (dec) P.settings.decimals = +dec.dataset.v;
   const ref = document.querySelector('#sRef button.on'); if (ref) P.settings.measRef = ref.dataset.v;
   P.settings.sound = $('#sSound').checked; P.settings.autoConnect = $('#sAuto').checked; P.settings.keepAwake = $('#sAwake').checked; P.settings.heightLines = $('#sHL').checked;
@@ -65,12 +66,15 @@ function init() {
   $('#actbar').onclick = e => {
     const b = e.target.closest('[data-ab]'); if (!b) return;
     if (b.dataset.ab === 'done') finishCorners();
+    if (b.dataset.ab === 'pwdone') finishPartWall();
     if (b.dataset.ab === 'undo' && TOOLSTATE && TOOLSTATE.pts) { TOOLSTATE.pts.pop(); if (!TOOLSTATE.pts.length) TOOLSTATE = null; }
     if (b.dataset.ab === 'cancel') TOOLSTATE = null;
     if (['pen', 'erase', 'text', 'box'].includes(b.dataset.ab)) { UI.noteMode = b.dataset.ab; UI.notesSel = []; if (b.dataset.ab === 'box') toast('Rechteck um die Notizen ziehen, dann im Rahmen ziehen zum Verschieben'); }
     if (b.dataset.ab === 'nsClear') UI.notesSel = [];
     if (b.dataset.ab === 'nsDel') { const ids = new Set(UI.notesSel); P.notes = P.notes.filter(nt => !ids.has(nt.id)); toast(ids.size + ' Notiz' + (ids.size > 1 ? 'en' : '') + ' gelöscht'); UI.notesSel = []; commit(); }
     if (b.dataset.ab === 'toSelect') { setTool('select'); return; }
+    if (b.dataset.ab.startsWith('bk:')) { UI.beamKind = b.dataset.ab.slice(3); toast(UI.beamKind === 'kb' ? 'Kehlbalken: in den Raum tippen, wo er liegt (läuft quer zur nächsten Wand mit Schräge)' : 'Pfette: neben die Wand tippen, zu der sie parallel läuft'); }
+    if (b.dataset.ab.startsWith('pk:') && typeof setPartKind === 'function') setPartKind(b.dataset.ab.slice(3));
     if (b.dataset.ab === 'noteClear') { const ids = new Set(floorNotes().map(n => n.id)); ask('Alle ' + ids.size + ' Notizen ' + (UI.view.startsWith('sec:') ? 'in diesem Schnitt' : 'in diesem Geschoss') + ' löschen?', 'Löschen').then(ok => { if (ok) { P.notes = P.notes.filter(nt => !ids.has(nt.id)); commit(); renderActbar(); draw(); } }); return; }
     renderActbar(); draw();
   };
@@ -133,6 +137,7 @@ function init() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     if (e.key === 'Escape') { TOOLSTATE = null; setTool('select'); }
     if (e.key === 'Enter' && TOOLSTATE && TOOLSTATE.kind === 'corners') finishCorners();
+    if (e.key === 'Enter' && TOOLSTATE && TOOLSTATE.kind === 'pwall') finishPartWall();
   });
   window.addEventListener('resize', resize);
   document.addEventListener('gesturestart', e => e.preventDefault());

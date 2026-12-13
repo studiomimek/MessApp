@@ -23,19 +23,19 @@ const kinkOpen = k => mv(k[kinkKey(k)]) == null || mv(k.a) == null;   // noch ni
 function profileSegs(z0, a0, kinks, minA) {
   const left = (kinks || []).map(k => ({k, by: kinkKey(k), z: or3(k.z, k.zE, null), d: or3(k.d, k.dE, null), a: or3(k.a, k.aE, null)}))
     .filter(k => k.a != null && (k.by === 'd' ? k.d != null : k.z != null));
-  const tn = a => Math.tan(clamp(a, minA, 89.5) * DEG);
-  const segs = []; let d = 0, z = z0, a = a0;
+  const tn = (a, k) => Math.tan(clamp(a, k ? -60 : minA, 89.5) * DEG);   // nach einem Knick auch fallend (negativ)
+  const segs = []; let d = 0, z = z0, a = a0, kn = false;
   while (left.length) {   // jeweils den nächsten erreichbaren Knick nehmen
-    const t = tn(a); let best = null, bd = Infinity;
+    const t = tn(a, kn); let best = null, bd = Infinity;
     left.forEach(k => {
       const dp = k.by === 'd' ? k.d : (t < 1e-9 || k.z <= z + 1e-6 ? NaN : d + (k.z - z) / t);   // Höhe hinter einem flachen Stück: nicht erreichbar
       if (dp > d + 1e-6 && dp < bd) { bd = dp; best = k; }
     });
     if (!best) break;
     segs.push({d0: d, d1: bd, z0: z, t, a, kink: best.k});
-    z += (bd - d) * t; d = bd; a = best.a; left.splice(left.indexOf(best), 1);
+    z += (bd - d) * t; d = bd; a = best.a; kn = true; left.splice(left.indexOf(best), 1);
   }
-  segs.push({d0: d, d1: Infinity, z0: z, t: tn(a), a, kink: null});
+  segs.push({d0: d, d1: Infinity, z0: z, t: tn(a, kn), a, kink: null});
   return segs;
 }
 const segZ = (sg, d) => sg.z0 + (d - sg.d0) * sg.t;
@@ -79,7 +79,7 @@ function dormerGeom(r, o) {
   return {sp, gh: dv.gh, ga: dv.ga, hk, a, xg, zg: profZ(dv.segs, xg), roofKnown: !!rv, segs: dv.segs, main, est: dv.est};
 }
 // Pfetten / Balken: waagrechter Abstand x von ihrer Wand bis zur nahen Seite, Breite b, Unterkante z
-const BEAM_KINDS = ['Pfette', 'Fußpfette', 'Mittelpfette', 'Firstpfette', 'Balken', 'Unterzug'];
+const BEAM_KINDS = ['Pfette', 'Fußpfette', 'Mittelpfette', 'Firstpfette', 'Kehlbalken', 'Balken', 'Unterzug'];
 function beamVals(bm) {
   return {x: Math.max(0, or3(bm.x, bm.xE, 1)), b: clamp(or3(bm.b, bm.bE, EST.beamB), 0.02, 3), z: or3(bm.z, bm.zE, 2.2),
     est: {x: mv(bm.x) == null, b: mv(bm.b) == null, z: mv(bm.z) == null}};
@@ -129,6 +129,44 @@ function sectionProfile(r, s) {
   return {ln, W, pts, prof, prof0, profM, line, line0, maxZ, ends, beams, dormers, kinks, top: rf.top, topEst: rf.topEst, rf};
 }
 
+/* ---------- Dachstärke im Schnitt (ab 0.8): Band über der Decke wie die Wandstärke ---------- */
+const roofTh = (r, i) => { const rf = r.walls[i] && r.walls[i].roof; return rf && rf.th != null ? rf.th : P.settings.roofT; };
+const dormerTh = o => o && o.th != null ? o.th : P.settings.roofT;
+const ceilTh = r => r.ct != null ? r.ct : P.settings.ceilT;
+// Stärke eines Abschnitts der Decke (Dach, Gaubendach, flache Decke; Schrägen im Raum und Pfetten ohne)
+function segTh(r, pl) {
+  if (!pl) return ceilTh(r);
+  if (pl.beam || pl.part) return 0;
+  if (pl.dormer) return dormerTh(r.openings.find(o => o.id === pl.dormer));
+  return pl.wall != null ? roofTh(r, pl.wall) : 0;
+}
+// Band über dem Profil: innen = Decke, außen = um die Stärke versetzt (Gehrung an Knicken), an den Enden bis zur Außenseite der Wände
+function roofBand(r, pr, tL, tR) {
+  const segs = pr.prof0.filter(sg => sg.t1 - sg.t0 > 1e-6); if (!segs.length) return null;
+  const E = [];   // Kanten {a, b, th}
+  segs.forEach(sg => {
+    const a = [sg.t0, sg.z0], b = [sg.t1, sg.z1], p = E[E.length - 1];
+    if (p && (Math.abs(p.b[0] - a[0]) > 1e-9 || Math.abs(p.b[1] - a[1]) > 1e-6)) { const t2 = segTh(r, sg.pl); E.push({a: p.b, b: a, th: p.th && t2 ? Math.max(p.th, t2) : 0}); }   // Sprung: senkrechtes Stück (an Schrägen im Raum ohne Stärke)
+    E.push({a, b, th: segTh(r, sg.pl)});
+  });
+  const dir = e => norm(sub(e.b, e.a)), nrm = e => { const d = dir(e); return [-d[1], d[0]]; };
+  const off = e => { const n = nrm(e); return {a: add(e.a, mul(n, e.th)), b: add(e.b, mul(n, e.th))}; };
+  const meet = (p, d, q, e) => { const c = cross(d, e); if (Math.abs(c) < 1e-9) return null; return add(p, mul(d, cross(sub(q, p), e) / c)); };
+  const atT = (p, d, t) => Math.abs(d[0]) < 1e-9 ? null : add(p, mul(d, (t - p[0]) / d[0]));
+  const inner = [], outer = [];
+  // Anfang: bis zur Außenseite der linken Wand verlängern (bei senkrechtem Stück nicht)
+  const e0 = E[0], d0 = dir(e0), o0 = off(e0);
+  inner.push(atT(e0.a, d0, -tL) || e0.a); outer.push(atT(o0.a, d0, -tL) || o0.a);
+  for (let k = 1; k < E.length; k++) {
+    const A = E[k - 1], B = E[k], oA = off(A), oB = off(B), dA = dir(A), dB = dir(B);
+    inner.push(B.a);
+    const m = meet(oA.a, dA, oB.a, dB), mx = 4 * Math.max(A.th, B.th, 0.05);
+    if (m && dist(m, B.a) < mx) outer.push(m); else { outer.push(oA.b); outer.push(oB.a); }
+  }
+  const eN = E[E.length - 1], dN = dir(eN), oN = off(eN);
+  inner.push(atT(eN.b, dN, pr.W + tR) || eN.b); outer.push(atT(oN.b, dN, pr.W + tR) || oN.b);
+  return {inner, outer, poly: inner.concat(outer.slice().reverse()), edges: E};
+}
 // Eigentümer eines Abschnitts der Decke: Dach einer Wand (Abschnitt seg), Gaube, Decke oder Pfette
 function segOwner(rf, pl) {
   if (!pl) return {kind: 'top'};

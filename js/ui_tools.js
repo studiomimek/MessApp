@@ -21,7 +21,7 @@ const IC = {
   part: '<rect x="4" y="4" width="7" height="7"/><path d="M4 4l7 7M11 4l-7 7" stroke-width="1.1"/><path d="M14 20V13h7"/><path d="M14 13l7 7" stroke-dasharray="2 2"/>',
   snap: '<path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 4h3v7a3 3 0 0 0 6 0V4h3"/><path d="M6 8h3M15 8h3"/>',
 };
-const TOOLS = [['select', 'Auswahl'], ['sketch', 'Skizze'], ['corners', 'Ecken'], ['rect', 'Rechteck'], '-', ['door', 'Tür'], ['window', 'Fenster'], ['dormer', 'Gaube'], ['beam', 'Pfette'], ['part', 'Einbau'], '-', ['diag', 'Diagonale'], ['section', 'Schnitt'], ['note', 'Notiz'], '-', ['snap', 'Fang']];
+const TOOLS = [['select', 'Auswahl'], ['sketch', 'Skizze'], ['corners', 'Ecken'], ['rect', 'Rechteck'], '-', ['door', 'Tür'], ['window', 'Fenster'], ['dormer', 'Gaube'], ['beam', 'Balken'], ['part', 'Einbau'], '-', ['diag', 'Diagonale'], ['section', 'Schnitt'], ['note', 'Notiz'], '-', ['snap', 'Fang']];
 const svgI = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + IC[k] + '</svg>';
 
 // Grundriss: alle Werkzeuge; Schnitt: Auswahl, Notiz, Fang; 3D: keine
@@ -46,16 +46,17 @@ function setTool(t) {
   if (t === 'fit') { if (UI.view === 'plan') fitPlan(); else if (UI.view === '3d') fit3D(); else delete SV[UI.view.slice(4)]; draw(); return; }
   if (t === 'snap') { P.settings.snap = !P.settings.snap; scheduleSave(); renderTools(); toast(P.settings.snap ? 'Fang an: Raster und 45°-Winkel' : 'Fang aus: frei zeichnen'); return; }
   if (TOOLSTATE && TOOLSTATE.kind === 'corners' && TOOLSTATE.pts.length >= 3 && t !== 'corners') finishCorners();
+  if (TOOLSTATE && TOOLSTATE.kind === 'pwall' && TOOLSTATE.pts.length >= 2 && t !== 'part') finishPartWall(true);
   UI.tool = t; TOOLSTATE = null; UI.notesSel = []; if (t !== 'select') UI.msel = [];
   const hints = {sketch: 'Umriss des Raums grob zeichnen', corners: 'Ecken nacheinander antippen, zum Schließen die erste Ecke antippen', rect: 'Rechteck aufziehen',
     door: 'Auf die Wand tippen, wo die Tür ist', window: 'Auf die Wand tippen, wo das Fenster ist', dormer: 'Auf die Wand tippen, wo die Gaube ist',
     diag: 'Erste Ecke antippen, dann die gegenüberliegende', section: 'Linie quer durch den Raum ziehen, von der Wand mit der Schräge aus',
-    note: 'Notizen frei zeichnen. Unten auf Text, Radierer oder Wählen (Rechteck) umschalten', beam: 'In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft',
-    part: 'In den Raum tippen, wo die Wand, Stütze, Schräge oder Bodenöffnung liegt. Art und Maße rechts', 
+    note: 'Notizen frei zeichnen. Unten auf Text, Radierer oder Wählen (Rechteck) umschalten', beam: 'Unten Pfette oder Kehlbalken wählen, dann in den Raum tippen (Pfette: neben die Wand, zu der sie parallel läuft)',
+    part: 'Wand: Anfang und jeden Knick antippen, letzten Punkt nochmal antippen = fertig. Stütze, Schräge, Bodenöffnung, Objekt: Art unten wählen, in den Raum tippen', 
     dock: 'Jetzt die Wand des Nachbarraums antippen, an die dieser Raum grenzt', movefloor: 'Ziehen verschiebt alle Räume und Notizen dieses Geschosses'};
   if (UI.view.startsWith('sec:')) Object.assign(hints, {door: 'Auf die linke oder rechte Wand tippen: die Tür kommt dorthin, wo der Schnitt die Wand trifft',
     window: 'Auf die linke oder rechte Wand tippen: das Fenster kommt dorthin, wo der Schnitt die Wand trifft. Auf die Dachschräge tippen: Dachflächenfenster', dormer: 'Auf die Seite mit der Schräge tippen: die Gaube kommt an diese Wand, an die Stelle des Schnitts',
-    beam: 'Dorthin tippen, wo die Pfette im Schnitt sitzt (Unterkante)', note: 'Notizen im Schnitt zeichnen. Unten auf Text, Radierer oder Wählen umschalten'});
+    beam: 'Unten Pfette oder Kehlbalken wählen, dann dorthin tippen, wo die Unterkante im Schnitt sitzt', note: 'Notizen im Schnitt zeichnen. Unten auf Text, Radierer oder Wählen umschalten'});
   if (t === 'note' && !UI.noteMode) UI.noteMode = 'pen';
   const h = $('#hint'); h.textContent = hints[t] || ''; h.classList.toggle('on', !!hints[t] && UI.view !== '3d');
   renderTools(); renderActbar(); draw();
@@ -75,7 +76,7 @@ function setView(v) {
   if (typeof closeQE === 'function') closeQE();
   if (v.startsWith('sec:') && !SEC_TOOLS.includes(UI.tool)) UI.tool = 'select';
   if (v.startsWith('sec:')) { const f = findSection(v.slice(4)); if (f) { UI.room = f.r.id; UI.sel = {kind: 'section', id: f.s.id}; } }
-  if (v === '3d') fit3D();
+  if (v === '3d') { const sig = visRooms().map(r => r.id).join(','); if (!(CAM.keep && CAM.sig === sig)) fit3D(); CAM.sig = sig; CAM.keep = false; }   // nach Sprung aus 3D: gleiche Ansicht
   $('#hint').classList.toggle('on', v !== '3d' && !!$('#hint').textContent && UI.tool !== 'select');
   renderAll();
 }
@@ -89,6 +90,15 @@ function renderActbar() {
     a.innerHTML = '<button data-ab="pen" class="' + (nm === 'pen' ? 'pri' : '') + '">✎ Stift</button><button data-ab="text" class="' + (nm === 'text' ? 'pri' : '') + '">T Text</button><button data-ab="erase" class="' + (nm === 'erase' ? 'pri' : '') + '">⌫ Radierer</button><button data-ab="box" class="' + (nm === 'box' ? 'pri' : '') + '">⬚ Wählen</button>' +
       (nm === 'box' && ns ? '<button data-ab="nsDel">' + ns + ' löschen</button><button data-ab="nsClear">Auswahl aufheben</button>' : '') +
       (nm !== 'box' && floorNotes().length ? '<button data-ab="noteClear">Alle löschen</button>' : '');
+    a.classList.add('on');
+  } else if (UI.view === 'plan' && UI.tool === 'part') {   // Einbau: Art wählen; Wand als Linienzug
+    const pk = UI.partKind || 'wall', T = TOOLSTATE && TOOLSTATE.kind === 'pwall' ? TOOLSTATE : null;
+    a.innerHTML = T ? '<button data-ab="undo">Letzten Punkt weg</button><button data-ab="cancel">Abbrechen</button>' + (T.pts.length >= 2 ? '<button class="pri" data-ab="pwdone">Fertig (' + (T.pts.length - 1) + ' Stück' + (T.pts.length > 2 ? 'e' : '') + ')</button>' : '')
+      : Object.keys(PART_KINDS).map(k => '<button data-ab="pk:' + k + '" class="' + (pk === k ? 'pri' : '') + '">' + PART_KINDS[k] + '</button>').join('');
+    a.classList.add('on');
+  } else if (UI.view !== '3d' && UI.tool === 'beam') {   // Balken: Pfette (parallel zur Wand) oder Kehlbalken (quer)
+    const bk = UI.beamKind || 'pf';
+    a.innerHTML = '<button data-ab="bk:pf" class="' + (bk === 'pf' ? 'pri' : '') + '">Pfette (parallel zur Wand)</button><button data-ab="bk:kb" class="' + (bk === 'kb' ? 'pri' : '') + '">Kehlbalken (quer durch den Raum)</button>';
     a.classList.add('on');
   } else if (UI.view === 'plan' && (UI.tool === 'dock' || UI.tool === 'movefloor')) {
     a.innerHTML = UI.tool === 'dock' ? '<button data-ab="toSelect">Abbrechen</button>' : '<button class="pri" data-ab="toSelect">Fertig</button>';

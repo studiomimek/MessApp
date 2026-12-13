@@ -72,7 +72,7 @@ function addOpening(r, type, wall, t) {
   toast(TYPES[type] + ' gesetzt. Jetzt die Breite messen.');
   return o;
 }
-function addSection(r, wall, t, ang) {
+function addSection(r, wall, t, ang, opt) {   // opt.noRoof (ab 0.10, aus 3D): keine Schrägen an den Enden ergänzen
   const s = {id: uid(), name: 'S' + (P.rooms.reduce((k, x) => k + x.sections.length, 0) + 1), wall, pos: {t}, ang};
   // eindeutigen Namen sicherstellen
   const names = new Set(); P.rooms.forEach(x => x.sections.forEach(y => names.add(y.name)));
@@ -80,13 +80,13 @@ function addSection(r, wall, t, ang) {
   r.sections.push(s);
   // Wände an beiden Enden bekommen eine Schräge, falls dort noch nichts festgelegt ist
   const ln = sectionLine(r, s);
-  [wall, ln ? ln.wallEnd : null].forEach(w => { if (w != null && !r.walls[w].roof) { ensureRoof(r, w).on = true; } });
+  if (!(opt && opt.noRoof)) [wall, ln ? ln.wallEnd : null].forEach(w => { if (w != null && !r.walls[w].roof) { ensureRoof(r, w).on = true; } });
   UI.sel = {kind: 'section', id: s.id};
   commit(); UI.tool = 'select'; setView('sec:' + s.id);
   UI.active = wallRoof(r, wall) && !mv(wallRoof(r, wall).hk) ? 'rf:' + r.id + ':' + wall + ':hk' : null;
   if (wallRoof(r, wall)) UI.ssel = {kind: 'roof', wall};
   renderAll();
-  toast('Schnitt ' + s.name + ' angelegt. Kniestock links messen, Neigung eintippen. Ist dort keine Schräge: rechts „senkrecht bis Decke“.');
+  toast(opt && opt.noRoof ? 'Schnitt ' + s.name + ' angelegt.' : 'Schnitt ' + s.name + ' angelegt. Kniestock links messen, Neigung eintippen. Ist dort keine Schräge: rechts „senkrecht bis Decke“.');
 }
 function selectItem(r, sel) {
   if (!r) return;
@@ -100,7 +100,7 @@ function selectItem(r, sel) {
     UI.active = 'o:' + r.id + ':' + sel.id + ':' + (first || 'w');
   }
   if (sel.kind === 'section') UI.active = null;
-  if (sel.kind === 'beam') UI.active = firstOpen('b:' + r.id + ':' + sel.id + ':', ['z', 'x', 'b']);
+  if (sel.kind === 'beam') { const bm = (r.beams || []).find(x => x.id === sel.id); UI.active = firstOpen('b:' + r.id + ':' + sel.id + ':', bm ? beamOrder(bm) : ['z', 'x', 'b']); }
   if (sel.kind === 'part') { const pt = (r.parts || []).find(x => x.id === sel.id); if (pt) UI.active = firstOpen('e:' + r.id + ':' + sel.id + ':', partOrder(pt)); }
   renderAll();
 }

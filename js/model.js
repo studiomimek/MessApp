@@ -5,8 +5,8 @@
 /* =========================================================
    3  Datenmodell
    ========================================================= */
-const DEFAULTS = {decimals: 3, wallT: 0.24, roomH: 2.50, sound: true, autoConnect: true, keepAwake: true, measRef: 'back', snap: true, snapGhost: true, heightLines: true};
-const EST = {door: [0.885, 2.01, 0], window: [1.01, 1.26, 0.88], dormer: [1.6, 1.4, 0], roofwin: [0.78, 1.18, 1.0], hk: 1.0, slope: 45, gh: 2.1, ga: 0, beamB: 0.24, beamH: 0.2};
+const DEFAULTS = {decimals: 3, wallT: 0.24, roofT: 0.30, ceilT: 0.20, roomH: 2.50, sound: true, autoConnect: true, keepAwake: true, measRef: 'back', snap: true, snapGhost: true, heightLines: true};
+const EST = {door: [0.885, 2.01, 0], window: [1.01, 1.26, 0.88], dormer: [1.6, 1.4, 0], roofwin: [0.78, 1.18, 1.0], hk: 1.0, slope: 45, gh: 2.1, ga: 0, beamB: 0.24, beamH: 0.2, kehlB: 0.12, kehlH: 0.18};
 const TYPES = {door: 'Tür', window: 'Fenster', dormer: 'Gaube', roofwin: 'Dachfenster'};
 const SEC_COLORS = ['#7b3fe4', '#e0312b', '#0b8f5a', '#e08a00', '#1f6fd1', '#c2255c'];
 const DORMER_COL = '#a0522d';   // Gauben: eigene Farbe (nicht wie ein Schnitt)
@@ -48,5 +48,8 @@ function wallT(r, i) {
 }
 const dockT = r => mv(r.dock.t) != null ? mv(r.dock.t) : (r.walls[r.dock.wall] && r.walls[r.dock.wall].t != null ? r.walls[r.dock.wall].t : P.settings.wallT);
 const floorOf = r => P.floors.find(f => f.id === r.floor) || P.floors[0];
+// Fußboden des Raums gegenüber dem Geschoss (ab 0.8, Splitlevel, Stufen): r.fz Betrag (Messwert), r.fzDn = tiefer
+const roomDz = r => mv(r.fz) != null ? (r.fzDn ? -1 : 1) * mv(r.fz) : 0;
+const roomZ0 = r => (floorOf(r).elev || 0) + roomDz(r);
 const roomH = r => mv(r.h) != null ? mv(r.h) : P.settings.roomH;
 const wallName = (r, i) => letter(i) + '–' + letter((i + 1) % r.sketch.length);

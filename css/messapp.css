@@ -177,3 +177,4 @@ input { -webkit-user-select: text; user-select: text; }
 .list .it.pick { cursor: pointer; }
 .list .it .m.warn { color: var(--err); }
 #actbar button { white-space: nowrap; }
+.card.j3 { border-color: rgba(232,89,12,.45); }
