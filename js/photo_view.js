@@ -63,11 +63,15 @@ function pvSetTool(t) {
 }
 function pvRenderTools() {
   const tl = $('#tools'); tl.classList.remove('hide');
-  tl.innerHTML = PV_TOOLS.map(t => t === '-' ? '<hr>' : '<button data-pvtool="' + t[0] + '" class="' + (PV.tool === t[0] ? 'on' : '') + '">' + svgI(t[0] === 'fit' ? 'fit' : 'pv_' + t[0]) + t[1] + '</button>').join('');
+  tl.innerHTML = PV_TOOLS.map(t => t === '-' ? '<hr>' : '<button data-pvtool="' + t[0] + '" class="' + (PV.tool === t[0] ? 'on' : '') + '">' + svgI(t[0] === 'fit' ? 'fit' : 'pv_' + t[0]) + (t[0] === 'back' ? pvBackLabel() : t[1]) + '</button>').join('');
 }
+// Zurück führt in die Ansicht, aus der das Foto geöffnet wurde (Grundriss oder Schnitt)
+function pvBackLabel() { const fs = UI.view.startsWith('sec:') && findSection(UI.view.slice(4)); return fs ? 'Schnitt ' + fs.s.name : 'Grundriss'; }
 function pvRenderTabs() {
   const ph = pvPhoto();
-  $('#tabs').innerHTML = '<button data-view="plan">Grundriss</button><button data-view="3d">3D</button><button class="on" data-pvtab="1"><span class="dot" style="background:' + PH_COL + '"></span>' + esc(photoTitle(ph)) + '</button>';
+  const fs = UI.view.startsWith('sec:') && findSection(UI.view.slice(4));   // aus einem Schnitt geöffnet: dessen Reiter bleibt
+  const secTab = fs ? '<button data-view="' + UI.view + '"><span class="dot" style="background:' + SEC_COLORS[sectionIndex(fs.s) % SEC_COLORS.length] + '"></span>' + esc(fs.s.name) + '</button>' : '';
+  $('#tabs').innerHTML = '<button data-view="plan">Grundriss</button><button data-view="3d">3D</button>' + secTab + '<button class="on" data-pvtab="1"><span class="dot" style="background:' + PH_COL + '"></span>' + esc(photoTitle(ph)) + '</button>';
 }
 function pvRenderBar() {
   const ph = pvPhoto(), b = $('#pvbar'), h = $('#pvhint'); if (!ph) return;
@@ -118,7 +122,7 @@ function markName(ph, m) {
 function pvPanelHtml() {
   const ph = pvPhoto(), C = pvCalc(ph), marks = ph.marks || [];
   const rooms = P.rooms.filter(r => r.floor === (ph.floor || P.floors[0].id));
-  let h = '<div class="card ph"><h3>Foto F' + ph.n + '<span class="act"><button class="btn sm" data-pvtool="back">Zum Grundriss</button></span></h3>';
+  let h = '<div class="card ph"><h3>Foto F' + ph.n + '<span class="act"><button class="btn sm" data-pvtool="back">Zurück: ' + esc(pvBackLabel()) + '</button></span></h3>';
   h += '<div class="row"><input class="txt" data-pvin="name" value="' + esc(ph.name || '') + '" placeholder="Bezeichnung (z. B. Gaube Nord)"></div>';
   h += '<div class="row"><label>Gehört zu Raum</label><select class="txt" data-pvin="room" style="width:170px"><option value="">– keinem –</option>' + rooms.map(r => '<option value="' + r.id + '"' + (r.id === ph.room ? ' selected' : '') + '>' + esc(r.name || 'Raum') + '</option>').join('') + '</select></div>';
   h += '<label class="chk"><input type="checkbox" data-pvin="pdf"' + (ph.pdf !== false ? ' checked' : '') + '> Im Aufmaßblatt (PDF) zeigen</label></div>';

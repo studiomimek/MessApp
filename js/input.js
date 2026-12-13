@@ -38,11 +38,13 @@ function hitPlan(p) {
     for (const o of r.openings) {
       const sp = openingSpan(r, o), A = w2s(sp.g.at(sp.s0)), B = w2s(sp.g.at(sp.s1)), C = lerp(A, B, .5);
       const inw = sv2(mul(sp.g.n, -1));
+      if (o.type === 'roofwin') { if (roofWinHit(r, o, p)) return {room: r.id, kind: 'opening', id: o.id}; continue; }   // Dachfenster: in der Dachfläche
       if (o.type !== 'dormer') { if (segDist(p, A, B).d < 14 || dist(p, [C[0] + inw[0] * 18, C[1] + inw[1] * 18]) < 16) return {room: r.id, kind: 'opening', id: o.id}; }
       else if (!dorm && (segDist(p, A, B).d < 10 || segDist(p, w2s(add(sp.g.at(sp.s0 + sp.w / 2), mul(sp.g.n, -0.5))), C).d < 14)) dorm = {room: r.id, kind: 'opening', id: o.id};
     }
     if (dorm) return dorm;
     for (const s of r.sections) { const ln = sectionLine(r, s); if (ln && segDist(p, w2s(ln.S), w2s(ln.E)).d < 12) return {room: r.id, kind: 'section', id: s.id}; }
+    const ph2 = partHit(r, p); if (ph2) return ph2;   // Einbauten (parts.js)
     const bh = beamHit(r, p); if (bh) return bh;
     for (const d of r.diags) if (d.a < n && d.b < n && segDist(p, S[d.a], S[d.b]).d < 12) return {room: r.id, kind: 'diag', id: d.id};
     let bw = -1, bd = 1e9, lbl = false;
@@ -141,7 +143,11 @@ cv.addEventListener('pointerdown', e => {
   const sec = UI.view.startsWith('sec:');
   if (sec) G.sh = secHandles.reduce((best, h) => { const d = dist([h.x, h.y], p); return d < 24 && (!best || d < dist([best.x, best.y], p)) ? h : best; }, null);
   const fingerPans = e.pointerType === 'touch' && penSeen;
-  if (UI.tool === 'select') { if (sec) { const nt = noteAt(p); G.hit = nt ? {kind: 'note', id: nt.id} : null; } else G.hit = hitPlan(p); }
+  if (UI.tool === 'select' && !sec && UI.view === 'plan') {   // Rahmen: lange drücken (Finger) oder mit dem Stift auf leerer Fläche ziehen
+    G.msel = mselHit(p);
+    if (!G.msel) { const p0 = p; G.lp = setTimeout(() => { if (G && G.kind === 'press' && !G.moved && ptrs.size === 1) { G = {kind: 'fence', a: s2w(p0), b: s2w(p0), moved: true}; draw(); } }, 420); }
+  }
+  if (UI.tool === 'select') { if (sec) { const nt = noteAt(p); G.hit = (typeof photoHitSection === 'function' && photoHitSection(p)) || (nt ? {kind: 'note', id: nt.id} : null); } else G.hit = hitPlan(p); }   // [Fotos] Fotos im Schnitt
   else if (UI.tool === 'movefloor' && !sec && e.button === 0) {
     G = {kind: 'dragFloor', p0: p, w0: s2w(p), moved: false,
       rooms: P.rooms.filter(r => r.floor === UI.floor && !r.dock).map(r => { rebaseSketch(r); return {r, base: r.sketch.map(q => q.slice())}; }),
@@ -186,7 +192,19 @@ cv.addEventListener('pointermove', e => {
   }
   if (G.kind === 'tool') {
     const w = s2w(p);
-    if (TOOLSTATE.kind === 'stroke' || TOOLSTATE.kind === 'note') { if (dist(w2s(TOOLSTATE.pts[TOOLSTATE.pts.length - 1]), p) > 2) TOOLSTATE.pts.push(w); }
+    if (TOOLSTATE.kind === 'stroke' || TOOLSTATE.kind === 'note') {
+      // alle Zwischenpunkte des Stifts (iPad liefert sie gebündelt), nur das neue Stück auf die Strich-Ebene zeichnen
+      const rc = cv.getBoundingClientRect(), evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
+      const qs = (evs.length ? evs : [e]).map(ev => [ev.clientX - rc.left, ev.clientY - rc.top]);
+      const note = TOOLSTATE.kind === 'note', col = note ? '#2b4c7e' : '#1c6fd1', lw = note ? 2.2 : 2.5;
+      let ok = true;
+      qs.forEach(q => {
+        const last = w2s(TOOLSTATE.pts[TOOLSTATE.pts.length - 1]);
+        if (dist(last, q) > 1.2) { TOOLSTATE.pts.push(s2w(q)); ok = inkSeg(last, q, col, lw) && ok; }
+      });
+      if (!ok) draw();
+      return;
+    }
     else if (TOOLSTATE.kind === 'nbox') TOOLSTATE.b = w;
     else TOOLSTATE.b = TOOLSTATE.kind === 'section' ? snapSectionEnd(TOOLSTATE.a, w) : snapPt(w);
     draw(); return;
@@ -196,7 +214,10 @@ cv.addEventListener('pointermove', e => {
     G.moved = true;
     const h = G.hit, sel = h && UI.tool === 'select' && hitIsSelected(h);
     const pan = () => { G = {kind: 'pan', p0: G.p0, V0: {...V}}; };
-    if (UI.view === 'plan') {
+    if (G.lp) clearTimeout(G.lp);
+    if (UI.view === 'plan' && G.msel) { G = startMultiDrag(G.p0); }
+    else if (UI.view === 'plan' && UI.tool === 'select' && G.type === 'pen' && !sel && !(h && h.kind === 'photo')) G = {kind: 'fence', a: s2w(G.p0), b: s2w(G.p0), moved: true};
+    else if (UI.view === 'plan') {
       if (UI.tool === 'select' && h && h.kind === 'photo') G = startPhotoDrag(h, G.p0);   // [Fotos] erst wählen, dann ziehen
       else if (sel && h.kind === 'rot') {
         const r = roomById(h.room);
@@ -220,6 +241,7 @@ cv.addEventListener('pointermove', e => {
         if (s.pos.ref && mv(s.pos.d) != null) { toast('Lage des Schnitts ist gemessen (🔒).'); pan(); }
         else G = {kind: 'dragSection', room: r.id, id: s.id, off: ln.pos - dot(sub(s2w(G.p0), ln.g.a), ln.g.d)};
       }
+      else if (sel && h.kind === 'part') { const g2 = startPartDrag(h, G.p0); if (g2) G = g2; else pan(); }
       else if (sel && h.kind === 'beam') {
         const r = roomById(h.room), bm = r.beams.find(x => x.id === h.id);
         if (mv(bm.x) != null) { toast('Abstand der Pfette ist gemessen. Zum Verschieben den Wert löschen.'); pan(); }
@@ -241,10 +263,13 @@ cv.addEventListener('pointermove', e => {
       else pan();
     } else if (UI.view === '3d') G = {kind: 'orbit', p0: G.p0, yaw0: CAM.yaw, pitch0: CAM.pitch};
     else if (G.sh) G = {kind: 'dragSec', h: G.sh, p0: G.p0};
+    else if (h && h.kind === 'photo' && typeof startPhotoDrag === 'function') G = startPhotoDrag(h, G.p0);   // [Fotos] im Schnitt
     else if (sel && h.kind === 'note') { const nt = P.notes.find(x => x.id === h.id); G = {kind: 'dragNote', nt, w0: s2w(G.p0), base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())}; }
     else { const T = SV[UI.view.slice(4)]; G = {kind: 'panSec', p0: G.p0, T0: T ? {...T} : null}; }
   }
   const dx = p[0] - (G.p0 ? G.p0[0] : 0), dy = p[1] - (G.p0 ? G.p0[1] : 0);
+  if (G.kind === 'fence') { G.b = s2w(p); draw(); return; }
+  if (G.kind === 'dragMulti') { dragMulti(p); return; }
   if (G.kind === 'pan') { V.ox = G.V0.ox + dx; V.oy = G.V0.oy + dy; draw(); }
   else if (G.kind === 'orbit') { CAM.yaw = G.yaw0 - dx * 0.008; CAM.pitch = clamp(G.pitch0 + dy * 0.008, -0.2, 1.5); draw(); }
   else if (G.kind === 'panSec' && G.T0) { const T = SV[UI.view.slice(4)]; if (T) { T.ox = G.T0.ox + dx; T.oy = G.T0.oy + dy; draw(); } }
@@ -278,6 +303,7 @@ cv.addEventListener('pointermove', e => {
     let v = dot(sub(s2w(p), g.a), g.d) + G.off; if (snapOn()) v = Math.round(v / 0.05) * 0.05;
     s.pos = {t: clamp(v / g.L, 0.01, 0.99)}; draw();
   }
+  else if (G.kind === 'dragPart' || G.kind === 'dragPartSize') partDragMove(p);
   else if (G.kind === 'dragBeam') {
     const r = roomById(G.room), bm = r.beams.find(x => x.id === G.id);
     let x = G.x0 + dot(sub(s2w(p), G.w0), G.inw); if (snapOn()) x = Math.round(x * 20) / 20;
@@ -299,6 +325,8 @@ function endPointer(e, cancel) {
   if (!G) return;
   if (G.kind === 'pinch') { if (!ptrs.size) G = null; else { const q = [...ptrs.values()][0]; G = UI.view === 'plan' ? {kind: 'pan', p0: q, V0: {...V}} : null; } return; }
   const g = G; G = null;
+  if (g.lp) clearTimeout(g.lp);
+  if (g.kind === 'fence') { if (!cancel) finishFence(g); draw(); return; }
   if (g.kind === 'tool') { if (cancel) { TOOLSTATE = null; draw(); } else finishTool(); return; }
   if (g.kind === 'erase') { if (g.erased) commit(); TOOLSTATE = null; draw(); return; }
   if (g.kind === 'dragFloor') { if (g.moved) { commit(); renderAll(); } return; }
@@ -463,9 +491,10 @@ function dragSec(p) {
   else if (h.kind === 'gh' && o) { o.ghE = clamp(snapL(z), 0.3, 6); txt = 'Gaubenwand ≈' + fmtM(o.ghE); }
   else if (h.kind === 'top') { r.hE = clamp(snapL(z), 0.5, 10); txt = 'Decke ≈' + fmtM(r.hE); }
   else if (h.kind === 'kz') { h.kink.zE = clamp(snapL(z), h.zMin + 0.05, 12); txt = 'Knick ≈' + fmtM(h.kink.zE); }
+  else if (h.kind === 'kd') { h.kink.dE = clamp(snapL(dOf(t)), h.dMin + 0.05, 20); txt = 'Knick ab ≈' + fmtM(h.kink.dE); }
   else if (h.kind === 'a' || h.kind === 'ga') {
     const dd = dOf(t) - h.d0; if (dd < 0.02) return;
-    const v0 = Math.atan2(z - h.z0, dd) / DEG, flat = h.kind === 'ga' || (h.kink && o);
+    const v0 = Math.atan2(z - h.z0, dd) / DEG, flat = h.kind === 'ga' || !!h.kink;
     const v = clamp(snapA(v0), flat ? 0 : 3, 85);
     if (h.kink) h.kink.aE = v;
     else if (h.kind === 'a') ensureRoof(r, h.wall).aE = v;
@@ -687,6 +716,11 @@ function onTap(p, hit) {
       if (!w) { toast('Bitte direkt auf eine Wand tippen'); return; }
       UI.room = w.r.id; addOpening(w.r, t, w.i, clamp(w.t, 0.05, 0.95)); return;
     }
+    if (t === 'part') {
+      const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
+      if (!r) { toast('In den Raum tippen, wo die Wand, Stütze, Schräge oder Bodenöffnung liegt'); return; }
+      addPartAt(r, w); return;
+    }
     if (t === 'beam') {
       const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
       if (!r) { toast('In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft'); return; }
@@ -714,7 +748,9 @@ function onTap(p, hit) {
   }
   if (UI.view.startsWith('sec:')) {
     const f = findSection(UI.view.slice(4)); if (!f) return;
+    if (UI.tool === 'select' && typeof photoTapSection === 'function' && photoTapSection(p)) return;   // [Fotos] Fotos im Schnitt
     if (UI.tool === 'note') { if (UI.noteMode === 'text') textNoteAt(p); return; }
+    if (['door', 'window', 'dormer', 'beam'].includes(UI.tool)) { secCreate(f.r, f.s, UI.tool, p); return; }
     const tg = secTargets.find(t => Math.abs(p[0] - t.x) < t.w / 2 + 6 && Math.abs(p[1] - t.y) < t.h / 2 + 6);
     if (tg && field(tg.path)) {
       const fd = field(tg.path);
@@ -731,8 +767,96 @@ function onTap(p, hit) {
     renderAll();
   }
 }
+/* ---------- Mehrfachauswahl im Grundriss (Rahmen): mehrere Ecken zusammen verschieben ---------- */
+const mselPts = () => UI.msel.map(m => { const r = roomById(m.room); return r ? solveRoom(r).pts[m.i] : null; }).filter(Boolean);
+function mselBox() {
+  const q = mselPts().map(w2s); if (!q.length) return null;
+  return [Math.min(...q.map(v => v[0])), Math.min(...q.map(v => v[1])), Math.max(...q.map(v => v[0])), Math.max(...q.map(v => v[1]))];
+}
+function mselHit(p) {   // Finger auf einer gewählten Ecke oder im Rahmen der Auswahl
+  if (!UI.msel.length) return false;
+  if (mselPts().some(q => dist(w2s(q), p) < 22)) return true;
+  const b = mselBox(); return !!b && p[0] > b[0] - 14 && p[0] < b[2] + 14 && p[1] > b[1] - 14 && p[1] < b[3] + 14;
+}
+function finishFence(g) {
+  const x0 = Math.min(g.a[0], g.b[0]), x1 = Math.max(g.a[0], g.b[0]), y0 = Math.min(g.a[1], g.b[1]), y1 = Math.max(g.a[1], g.b[1]);
+  const out = [], docked = [];
+  planRooms().forEach(r => solveRoom(r).pts.forEach((q, i) => {
+    if (q[0] < x0 || q[0] > x1 || q[1] < y0 || q[1] > y1) return;
+    if (r.dock) { if (!docked.includes(r.name)) docked.push(r.name); return; }
+    out.push({room: r.id, i});
+  }));
+  UI.msel = out; UI.sel = null; UI.note = null;
+  if (out.length) { UI.room = out[0].room; toast(out.length + (out.length === 1 ? ' Ecke' : ' Ecken') + ' gewählt. An einer gewählten Ecke ziehen verschiebt alle.' + (docked.length ? ' Angedockte Räume wandern mit ihrem Nachbarn.' : '')); }
+  else if (docked.length) toast('Angedockte Räume wandern mit ihrem Nachbarraum und lassen sich nicht einzeln wählen.');
+  renderAll();
+}
+function startMultiDrag(p0) {
+  const ids = [...new Set(UI.msel.map(m => m.room))], rooms = [], warn = [];
+  ids.forEach(id => {
+    const r = roomById(id); if (!r) return;
+    rebaseSketch(r);
+    const idx = UI.msel.filter(m => m.room === id).map(m => m.i), n = r.sketch.length;
+    r.walls.forEach((w, i) => { const a = idx.includes(i), b = idx.includes((i + 1) % n); if (a !== b && mv(w.len) != null) warn.push(wallName(r, i)); });
+    rooms.push({r, idx, base: r.sketch.map(q => q.slice())});
+  });
+  if (warn.length) toast('Hinweis: Wand ' + warn.join(', ') + ' hat ein festes Maß und hält ihre Länge.');
+  return {kind: 'dragMulti', w0: s2w(p0), rooms};
+}
+function dragMulti(p) {
+  let d = sub(s2w(p), G.w0);
+  if (snapOn()) d = ghostSnapMove(G.rooms.flatMap(x => x.idx.map(i => x.base[i])), d) || [snapV(d[0]), snapV(d[1])];
+  const R3 = q => [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000];
+  G.rooms.forEach(({r, idx, base}) => {
+    const n = base.length, S = base.map(q => q.slice()), on = i => idx.includes(((i % n) + n) % n);
+    idx.forEach(i => { S[i] = add(base[i], d); });
+    if (idx.length < n) {
+      // zusammenhängende Läufe gewählter Ecken: Endecken gleiten auf der Nachbarwand (wie Wand parallel verschieben)
+      idx.forEach(i => {
+        const prevSel = on(i - 1), nextSel = on(i + 1);
+        if (prevSel === nextSel) return;   // Mitte eines Laufs oder einzelne Ecke: nur verschieben
+        const j = prevSel ? (i - 1 + n) % n : (i + 1) % n, k = prevSel ? (i + 1) % n : (i - 1 + n) % n;   // j: Nachbar im Lauf, k: fester Nachbar
+        const dr = norm(sub(base[i], base[j])), dk = norm(sub(base[i], base[k]));
+        if (Math.abs(cross(dr, dk)) > 0.1) { const x = lineX(add(base[i], d), dr, base[k], dk); if (x) S[i] = x; }
+      });
+    }
+    r.sketch = S.map(R3); solveCache.delete(r.id);
+  });
+  G.lbl = {p: add(G.w0, d), t: fmt(Math.hypot(d[0], d[1]), 2) + ' m'};
+  draw();
+}
+// Im Schnitt anlegen: Tür/Fenster/Gaube an der linken oder rechten Wand (dort, wo der Schnitt sie trifft), Pfette an der angetippten Stelle
+function secCreate(r, s, t, p) {
+  const pr = sectionProfile(r, s); if (!pr) return;
+  const w = s2w(p), tt = clamp(w[0], 0, pr.W), z = Math.max(0, w[1]);
+  if (t === 'beam') {
+    const sg = pr.prof.find(q => tt >= q.t0 - 1e-6 && tt <= q.t1 + 1e-6), o = sg ? segOwner(pr.rf, sg.pl) : null;
+    let wall = o && (o.kind === 'roof' || o.kind === 'dormer') ? o.wall : pr.ends[tt < pr.W / 2 ? 'L' : 'R'].wall;
+    let wa = wallAlong(r, wall, pr.ln);
+    if (Math.abs(wa.k) < 0.05) { wall = pr.ends[tt < pr.W / 2 ? 'L' : 'R'].wall; wa = wallAlong(r, wall, pr.ln); }
+    const sn = v => snapOn() ? Math.round(v * 20) / 20 : Math.round(v * 1000) / 1000;
+    const x = Math.max(0, sn(wa.dS + wa.k * tt - EST.beamB / 2));
+    addBeam(r, wall, x);
+    const bm = r.beams[r.beams.length - 1]; bm.zE = sn(clamp(z, 0.3, pr.maxZ)); commit(); renderAll();
+    return;
+  }
+  if (t === 'window') {   // auf die Dachschräge getippt (über dem Kniestock): Dachflächenfenster
+    const sg = pr.prof0.find(q => tt >= q.t0 - 1e-6 && tt <= q.t1 + 1e-6), o = sg ? segOwner(pr.rf, sg.pl) : null;
+    if (o && o.kind === 'roof' && Math.abs(segsEval(pr.prof0, tt) - z) < 0.6) {
+      const ln = pr.ln, at = add(ln.S, mul(ln.u, tt)), g2 = wallGeom(r, o.wall);
+      UI.room = r.id; const nw = addOpening(r, 'roofwin', o.wall, clamp(posOnWall(r, o.wall, at) / g2.L, 0.05, 0.95));
+      if (nw) { nw.sillE = Math.round(Math.max(0, z) * 20) / 20; commit(); renderAll(); }
+      return;
+    }
+  }
+  const k = tt < pr.W / 2 ? 'L' : 'R', e = pr.ends[k], wall = e.wall, g = wallGeom(r, wall);
+  const at = posOnWall(r, wall, k === 'L' ? pr.ln.S : pr.ln.E) / g.L;
+  if (t === 'dormer' && !wallRoof(r, wall)) { toast('An Wand ' + wallName(r, wall) + ' ist keine Schräge. Erst die Schräge antippen und einschalten.'); return; }
+  UI.room = r.id; addOpening(r, t, wall, clamp(at, 0.05, 0.95));
+}
 const firstOpen = (pre, keys) => { const k = keys.find(q => field(pre + q) && !field(pre + q).get()); return k ? pre + k : UI.active; };
 function tapSelect(hit, p) {
+  if (UI.msel.length) { UI.msel = []; renderAll(); if (!hit) return; }
   if (photoTapSelect(hit)) return;   // [Fotos]
   const hadNote = !!UI.note; UI.note = null;
   if (hit && hit.kind === 'rot') return;
@@ -766,7 +890,8 @@ function addBeam(r, wall, x) {
   const bm = {id: uid(), wall, kind: 'Pfette', x: null, b: null, z: null, xE: gs.x, bE: EST.beamB, zE: gs.z};
   r.beams = r.beams || []; r.beams.push(bm);
   UI.room = r.id; UI.active = 'b:' + r.id + ':' + bm.id + ':z';
-  if (UI.view.startsWith('sec:')) UI.ssel = {kind: 'beam', id: bm.id}; else { if (UI.tool !== 'select') setTool('select'); UI.sel = {kind: 'beam', id: bm.id}; }
+  if (UI.tool !== 'select') setTool('select');
+  if (UI.view.startsWith('sec:')) UI.ssel = {kind: 'beam', id: bm.id}; else UI.sel = {kind: 'beam', id: bm.id};
   commit(); renderAll();
   toast(beamName(r, bm) + ' an Wand ' + wallName(r, wall) + ': Unterkante, Abstand von der Wand und Breite messen. Art rechts wählen.');
   return bm;

@@ -13,7 +13,7 @@ function sectionOpenings(r, s, ln) {
   const out = [];
   [['L', s.wall, ln.pos], ['R', ln.wallEnd, posOnWall(r, ln.wallEnd, ln.E)]].forEach(([k, w, pos]) => {
     r.openings.forEach(o => {
-      if (o.type === 'dormer' || o.wall !== w) return;
+      if (o.type === 'dormer' || o.type === 'roofwin' || o.wall !== w) return;
       const sp = openingSpan(r, o); if (pos < sp.s0 - 0.005 || pos > sp.s1 + 0.005) return;
       const src = sp.linked || o, type = src.type;
       const sill = type === 'window' ? (mv(src.sill) != null ? mv(src.sill) : EST.window[2]) : 0, h = mv(src.h) != null ? mv(src.h) : EST[type][1];
@@ -46,6 +46,7 @@ function drawSection(id) {
   const placed = [];
   const tlab = (txt, x, y, path, own, isEst, align = 'center', color = '#1c6fd1', size = 12) => {
     const act = UI.active === path || QE.path === path;
+    { let fm = null; try { const f = path && field(path); fm = f && f.get(); } catch (e) {} if (fm && fm.src === 'lock') txt = '🔒' + txt; }   // gesperrte Werte immer erkennbar
     ctx.font = (isEst ? 'italic ' : '') + (isEst ? 400 : 700) + ' ' + size + 'px -apple-system, Segoe UI, sans-serif';
     const w0 = ctx.measureText(txt).width + 8, x0 = align === 'left' ? x - 4 : align === 'right' ? x - w0 + 4 : x - w0 / 2;
     const hit = yy => placed.some(q => x0 < q[2] && x0 + w0 > q[0] && yy - 11 < q[3] && yy + 11 > q[1]);
@@ -155,6 +156,7 @@ function drawSection(id) {
       }
     }
   });
+  drawPartsSection(r, pr, {X, Z, tlab, s: T.s});   // Einbauten und Dachfenster (parts.js), unter den Beschriftungen
   // --- Beschriftung je Abschnitt: Neigungen, Knicke, Decke, Gaubendach ---
   const groups = new Map();
   pr.prof0.forEach(sg => { const o = segOwner(rf, sg.pl), key = ownKey(o) + '#' + (o.seg || 0); if (!groups.has(key)) groups.set(key, {o, list: []}); groups.get(key).list.push(sg); });
@@ -196,11 +198,14 @@ function drawSection(id) {
       const M = pt([(sg.t0 + sg.t1) / 2, (sg.z0 + sg.z1) / 2]);
       tlab(txt, M[0], M[1] - 16, aPath, own, aEst);
     }
-    if (kink) {   // Knick: Punkt und Höhe
-      const kz = vals.segs[j].z0;
-      if (Math.abs(lo[1] - kz) < 2e-3) {
-        ctx.beginPath(); ctx.arc(C[0], C[1], 4, 0, 7); ctx.fillStyle = col; ctx.fill();
-        tlab('Knick ' + est(mv(kink.z) == null) + fmtM(kz), C[0] - dir * 8, C[1] + 14, pre + 'K' + kink.id + '_z', own, mv(kink.z) == null, dir > 0 ? 'right' : 'left', '#1c6fd1', 11);
+    if (kink) {   // Knick: Punkt und Höhe bzw. Abstand von der Wand
+      const ks = vals.segs[j], wa = wallAlong(r, o.kind === 'roof' ? o.wall : vals.dormer.wall, ln);
+      const tk = Math.abs(wa.k) > 0.05 ? (ks.d0 - wa.dS) / wa.k : NaN;
+      if (isFinite(tk) && tk > -0.02 && tk < W + 0.02) {
+        const K = pt([tk, ks.z0]), kd = kinkKey(kink) === 'd', kEst = kd ? mv(kink.d) == null : mv(kink.z) == null;
+        ctx.beginPath(); ctx.arc(K[0], K[1], 4, 0, 7); ctx.fillStyle = col; ctx.fill();
+        const kTxt = kd ? 'Knick ab ' + est(kEst) + fmtM(ks.d0) : 'Knick ' + est(kEst) + fmtM(ks.z0);
+        tlab(kTxt, K[0] - dir * 8, K[1] + 14, pre + 'K' + kink.id + '_' + kinkKey(kink), own, kEst, dir > 0 ? 'right' : 'left', '#1c6fd1', 11);
       }
     }
     if (vals.dormer && j === 0 && !(E.L.dormer && E.L.dormer.id === o.id) && !(E.R.dormer && E.R.dormer.id === o.id)) {
@@ -237,6 +242,7 @@ function drawSection(id) {
   // Kreise zum Ziehen: nur am gewählten Bauteil und nur für noch nicht gemessene Werte
   secHandles = sectionHandles(r, pr, X, Z);
   secHandles.forEach(hh => { ctx.beginPath(); ctx.arc(hh.x, hh.y, 8, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = SEL_COL; ctx.lineWidth = 2.5; ctx.stroke(); });
+  if (typeof drawPhotosSection === 'function') drawPhotosSection(s, pr);   // [Fotos] Fotos im Schnitt (unter den Notizen)
   drawNotes();
   drawToolOverlay();
   if (typeof G !== 'undefined' && G && G.kind === 'dragSec' && G.lbl) label(G.lbl, G.lp[0], G.lp[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'});
@@ -255,7 +261,8 @@ function sectionHandles(r, pr, X, Z) {
     segs.forEach((sg, j) => {
       const len = isFinite(sg.d1) ? sg.d1 - sg.d0 : 1.5, dh = sg.d0 + Math.min(len * 0.6, 1.0), kink = j > 0 ? segs[j - 1].kink : null;
       if (j === 0 ? a0m : mv(kink.a) == null) H(kinds[1], tOf(dh), segZ(sg, dh), Object.assign({d0: sg.d0, z0: sg.z0, kink}, ex));
-      if (kink && mv(kink.z) == null) H('kz', tOf(sg.d0), sg.z0, Object.assign({kink, zMin: segs[j - 1].z0}, ex));
+      if (kink && kinkKey(kink) === 'd') { if (mv(kink.d) == null) H('kd', tOf(sg.d0), sg.z0, Object.assign({kink, dMin: segs[j - 1].d0}, ex)); }
+      else if (kink && mv(kink.z) == null) H('kz', tOf(sg.d0), sg.z0, Object.assign({kink, zMin: segs[j - 1].z0}, ex));
     });
   };
   if (sel.kind === 'roof') {

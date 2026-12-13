@@ -5,7 +5,7 @@
 /* =========================================================
    8  Messfelder: einheitlicher Zugriff für Eingabe, Laser und Ablage
    ========================================================= */
-// Pfade: w:<raum>:<i> | h:<raum> | d:<raum>:<id> | o:<raum>:<id>:<w|h|sill|d> | s:<raum>:<id>:<feld> | c:<raum>:<i>
+// Pfade: w:<raum>:<i> | h:<raum> | d:<raum>:<id> | o:<raum>:<id>:<w|h|sill|d> | s:<raum>:<id>:<feld> | c:<raum>:<i> | e:<raum>:<einbau>:<x|d|l|t|h|z0|z1>
 function field(path) {
   if (!path) return null;
   if (path.startsWith('p:')) return photoField(path);   // [Fotos] Maße auf Fotos
@@ -32,6 +32,8 @@ function field(path) {
     const o = b === 'd' ? o0 : (linkedOf(r, o0) || o0);   // gemeinsame Tür: Maße gehören dem Nachbarraum
     const nm = TYPES[o0.type] + ' ' + (r.openings.filter(x => x.type === o0.type).indexOf(o0) + 1);
     if (b === 'w') return {kind: 'len', label: nm + ': Breite', short: 'Breite', get: () => o.w, set: m => { o.w = m; }, est: () => EST[o.type][0]};
+    if (b === 'h' && o.type === 'roofwin') return {kind: 'len', label: nm + ': Länge in der Schräge', short: 'Länge in der Schräge', get: () => o.h, set: m => { o.h = m; }, est: () => EST.roofwin[1]};
+    if (b === 'sill' && o.type === 'roofwin') return {kind: 'len', label: nm + ': Unterkante über Boden', short: 'Unterkante über Boden', get: () => o.sill, set: m => { o.sill = m; }, est: () => o.sillE != null ? o.sillE : EST.roofwin[2]};
     if (b === 'h') return {kind: 'len', label: nm + ': Höhe', short: 'Höhe', get: () => o.h, set: m => { o.h = m; }, est: () => EST[o.type][1]};
     if (b === 'sill') return {kind: 'len', label: nm + ': Brüstung', short: 'Brüstung', get: () => o.sill, set: m => { o.sill = m; }, est: () => EST[o.type][2]};
     if (b === 'gh' && o.type === 'dormer') return {kind: 'len', label: nm + ': Höhe Gaubenwand', short: 'Höhe Gaubenwand', get: () => o.gh, set: m => { o.gh = m; }, est: () => o.ghE != null ? o.ghE : EST.gh};
@@ -73,6 +75,9 @@ function field(path) {
     if (b === 'a') return {kind: 'ang', label: wn + ': Neigung', short: 'Neigung', get: () => r.walls[i].roof && r.walls[i].roof.a, set: m => { const x = rf(); x.a = m; if (m) x.on = true; }, est: () => r.walls[i].roof && r.walls[i].roof.aE != null ? r.walls[i].roof.aE : EST.slope};
     return kinkField(r.walls[i].roof && r.walls[i].roof.kinks, b, wn + ': ');
   }
+  if (kind === 'e') {   // Einbau a: x | d | l | t | h | z0 | z1 (parts.js)
+    const pt = (r.parts || []).find(x => x.id === a); return pt ? partField(r, pt, b) : null;
+  }
   if (kind === 'b') {   // Pfette a: x | b | z
     const bm = (r.beams || []).find(x => x.id === a); if (!bm) return null;
     const lb = {z: ['Unterkante über Boden', 'Unterkante'], x: ['Abstand von Wand ' + wallName(r, bm.wall), 'Abstand Wand'], b: ['Breite', 'Breite']}[b]; if (!lb) return null;
@@ -87,6 +92,7 @@ function kinkField(kinks, b, pre) {
   const [kid, kk] = b.slice(1).split('_'), k = kinks.find(x => x.id === kid); if (!k) return null;
   const nr = kinks.indexOf(k) + 1;
   if (kk === 'z') return {kind: 'len', label: pre + 'Knick ' + nr + ' Höhe', short: 'Knick ' + nr + ' Höhe', get: () => k.z, set: m => { k.z = m; }, est: () => k.zE};
+  if (kk === 'd') return {kind: 'len', label: pre + 'Knick ' + nr + ' Abstand von der Wand', short: 'Knick ' + nr + ' Abstand', get: () => k.d, set: m => { k.d = m; }, est: () => k.dE};
   if (kk === 'a') return {kind: 'ang', label: pre + 'Knick ' + nr + ' Neigung darüber', short: 'Neigung darüber', get: () => k.a, set: m => { k.a = m; }, est: () => k.aE};
   return null;
 }
@@ -112,10 +118,11 @@ function nextField(path) {
   }
   if (kind === 'rf') {
     const rf = r.walls[+a] && r.walls[+a].roof; if (!rf) return null;
-    const order = ['hk', ...(rf.kinks || []).map(k => 'K' + k.id + '_z')], cur = order.indexOf(path.split(':')[3]);
+    const order = ['hk', ...(rf.kinks || []).map(k => 'K' + k.id + '_' + kinkKey(k))], cur = order.indexOf(path.split(':')[3]);
     for (let k = cur + 1; k < order.length; k++) { const p = 'rf:' + rid + ':' + a + ':' + order[k]; if (field(p) && !field(p).get()) return p; }
     return null;
   }
+  if (kind === 'e') { const pt = (r.parts || []).find(x => x.id === a); return pt ? partNextField(r, pt, path.split(':')[3]) : null; }
   if (kind === 'b') {
     const order = ['z', 'x', 'b'], cur = order.indexOf(path.split(':')[3]);
     for (let k = cur + 1; k < order.length; k++) { const p = 'b:' + rid + ':' + a + ':' + order[k]; if (field(p) && !field(p).get()) return p; }
@@ -123,7 +130,7 @@ function nextField(path) {
   }
   return null;
 }
-function openingOrder(o) { return o.link ? ['d'] : o.type === 'window' ? ['w', 'd', 'h', 'sill'] : o.type === 'dormer' ? ['w', 'd', 'gh', ...(o.kinks || []).map(k => 'K' + k.id + '_z')] : ['w', 'd', 'h']; }
+function openingOrder(o) { return o.link ? ['d'] : o.type === 'window' || o.type === 'roofwin' ? ['w', 'd', 'h', 'sill'] : o.type === 'dormer' ? ['w', 'd', 'gh', ...(o.kinks || []).map(k => 'K' + k.id + '_' + kinkKey(k))] : ['w', 'd', 'h']; }
 function firstWallTarget(r) {
   const i = r.walls.findIndex(w => !w.len);
   return i >= 0 ? 'w:' + r.id + ':' + i : null;

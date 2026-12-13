@@ -92,7 +92,7 @@ function roofTopInfo(r, sides) {
   return {top: P.settings.roomH, est: true};
 }
 // Stücke des Grundrisses mit ihren Ebenen
-function buildPieces(base, sides, zones, strips) {
+function buildPieces(base, sides, zones, strips, slopes) {
   let pcs = [{poly: base, prof: Object.fromEntries(sides.map(sd => [sd.wall, sd.pf])), zone: null}];
   zones.forEach(z => { pcs = pcs.flatMap(pc => splitConvex(pc.poly, z.F).map(([poly, inside]) => inside ? {poly, prof: Object.assign({}, pc.prof, {[z.wall]: z.pf}), zone: z} : {poly, prof: pc.prof, zone: pc.zone})); });
   pcs = pcs.flatMap(pc => {
@@ -104,6 +104,8 @@ function buildPieces(base, sides, zones, strips) {
       return {poly, zone: pc.zone, planes: Object.values(pc.prof).map(pf => { const d = dot(cen, pf.inw) - pf.c; if (d < -1e-7) return null; return (pf.list.find(e => d <= e.d1 + 1e-9) || pf.list[pf.list.length - 1]).plane; }).filter(Boolean)};
     });
   });
+  // Schrägen im Raum (Einbau „Schräge“, z. B. unter der Treppe): weitere Ebene im Rechteck
+  (slopes || []).forEach(sl => { pcs = pcs.flatMap(pc => splitConvex(pc.poly, sl.F).map(([poly, inside]) => Object.assign({}, pc, {poly, planes: inside ? pc.planes.concat([sl.pl]) : pc.planes}))); });
   strips.forEach(st => {
     const [a, b] = st.inw;
     pcs = pcs.flatMap(pc => {
@@ -120,18 +122,18 @@ const facesOf = (pcs, top) => pcs.flatMap(pc => envelopeFaces(pc.poly, pc.planes
 const roofCache = new Map();
 function roomRoof(r) {
   const sol = solveRoom(r);
-  const key = JSON.stringify([sol.pts, r.walls.map(w => w.roof || 0), r.beams || [], r.openings, r.h, r.hE, P.settings.roomH]);
-  const c = roofCache.get(r.id); if (c && c.key === key) return c.res;
+  const key = JSON.stringify([sol.pts, r.walls.map(w => w.roof || 0), r.beams || [], r.openings, r.h, r.hE, P.settings.roomH, r.parts || [], !!r.outside, r.outF]);
+  const c = roofCache.get(r.id); if (c && c.key === key && c.r === r) return c.res;
   let base = sol.pts.map(p => p.slice()); if (polyArea(base) < 0) base.reverse();
-  const sides = [];
-  r.walls.forEach((w, i) => {
+  const sides = [], out = !!r.outside;   // Außenraum: ohne Dach und Decke
+  if (!out) r.walls.forEach((w, i) => {
     const rv = roofVals(r, i); if (!rv) return;
     const fr = wallFrame(r, i);
     sides.push(Object.assign(rv, {inw: fr.inw, c: fr.c, pf: {inw: fr.inw, c: fr.c, list: rv.segs.map(sg => ({d0: sg.d0, d1: sg.d1, plane: segPlane(fr.inw, fr.c, sg, {wall: i})}))}}));
   });
-  const ti = roofTopInfo(r, sides), top = ti.top;
+  const ti = out ? {top: 0, est: false} : roofTopInfo(r, sides), top = ti.top;
   // Gauben: Grundriss bis zum Anschluss an die Schräge, dort gilt das Gaubenprofil
-  const zones = r.openings.filter(o => o.type === 'dormer').map(o => {
+  const zones = r.openings.filter(o => o.type === 'dormer' && !out).map(o => {
     const sd = sides.find(x => x.wall === o.wall); if (!sd) return null;
     const dg = dormerGeom(r, o); if (!(dg.gh > dg.hk + 1e-3)) return null;
     const g = dg.sp.g, F = [g.at(dg.sp.s0), g.at(dg.sp.s1), add(g.at(dg.sp.s1), mul(sd.inw, dg.xg)), add(g.at(dg.sp.s0), mul(sd.inw, dg.xg))];
@@ -139,23 +141,26 @@ function roomRoof(r) {
     return {o, F, wall: o.wall, dg, est: dg.est, pf: {inw: sd.inw, c: sd.c, list: segs.map(sg => ({d0: sg.d0, d1: sg.d1, plane: segPlane(sd.inw, sd.c, sg, {wall: o.wall, dormer: o.id})}))}};
   }).filter(Boolean);
   // Pfetten als Streifen parallel zu ihrer Wand
-  const strips = (r.beams || []).filter(bm => bm.wall < r.walls.length).map(bm => {
+  const strips = (r.beams || []).filter(bm => bm.wall < r.walls.length && !out).map(bm => {
     const bv = beamVals(bm), fr = wallFrame(r, bm.wall);
     return {bm, wall: bm.wall, inw: fr.inw, c: fr.c, d0: bv.x, d1: bv.x + bv.b, z: bv.z, est: bv.est};
   });
-  const pieces0 = buildPieces(base, sides, zones, []), pieces = strips.length ? buildPieces(base, sides, zones, strips) : pieces0;
-  const piecesMain = zones.length ? buildPieces(base, sides, [], []) : pieces0;
+  const slopes = out ? [] : partSlopes(r);   // Einbauten „Schräge“ (parts.js)
+  const pieces0 = buildPieces(base, sides, zones, [], slopes), pieces = strips.length ? buildPieces(base, sides, zones, strips, slopes) : pieces0;
+  const piecesMain = zones.length ? buildPieces(base, sides, [], [], slopes) : pieces0;
   const faces0 = facesOf(pieces0, top), faces = strips.length ? facesOf(pieces, top) : faces0;
-  const area = Math.abs(polyArea(base));
+  const gross = Math.abs(polyArea(base));
+  // Einbauten (Wände, Stützen, Bodenöffnungen) von Fläche, Höhenbereichen und Volumen abziehen
+  const ded = partDeduct(r, pieces0, top), area = Math.max(0, gross - ded.area);
   // Flächen nach Höhe: bis zur Dachfläche bzw. Decke, Pfetten bleiben außer Betracht
-  const above = h => clamp(pieces0.reduce((s, pc) => s + Math.abs(polyArea(regionAbove(pc.poly, pc.planes, top, h))), 0), 0, area);
-  const a1 = above(1), a15 = above(1.5), a2 = above(2);
-  const vol = facesVolume(faces), vol0 = strips.length ? facesVolume(faces0) : vol;   // vol: Luftraum (Pfetten abgezogen), vol0: bis zur Dachfläche
+  const above = (h, k) => clamp(pieces0.reduce((s, pc) => s + Math.abs(polyArea(regionAbove(pc.poly, pc.planes, top, h))), 0) - ded[k], 0, area);
+  const a1 = out ? area : above(1, 'a1'), a15 = out ? area : above(1.5, 'a15'), a2 = out ? area : above(2, 'a2');
+  const vol = out ? 0 : Math.max(0, facesVolume(faces) - ded.vol), vol0 = out ? 0 : strips.length ? Math.max(0, facesVolume(faces0) - ded.vol) : vol;   // vol: Luftraum (Pfetten abgezogen), vol0: bis zur Dachfläche
   const maxZ = Math.max(0, ...faces0.flatMap(f => f.poly.map(p => f.z(p))));
   const est = sides.some(s => s.est.hk || s.est.a || s.est.kinks) || zones.some(z => z.est.gh || z.est.ga || z.est.kinks) || (isFinite(top) && ti.est);
-  const res = {base, sides, top, topEst: isFinite(top) && ti.est, pieces, pieces0, piecesMain, faces, faces0, strips, zones, vol, vol0, area, a1, a15, a2, maxZ,
-    woflv: a2 + 0.5 * (a1 - a2), est, sloped: sides.length > 0};
-  roofCache.set(r.id, {key, res});
+  const res = {base, sides, top, topEst: isFinite(top) && ti.est, pieces, pieces0, piecesMain, faces, faces0, strips, zones, slopes, vol, vol0, area, gross, ded, a1, a15, a2, maxZ,
+    woflv: out ? area * (r.outF || 0.25) : a2 + 0.5 * (a1 - a2), est, sloped: sides.length > 0 || slopes.length > 0, outside: out};
+  roofCache.set(r.id, {key, res, r});
   return res;
 }
 // Höhe der Decke über Punkt p
@@ -249,6 +254,7 @@ function stripLine(base, inw, k) {
 function stepFaces(rf, pcs, withBeams) {
   const lines = [];
   rf.zones.forEach(z => z.F.forEach((a, k) => lines.push({a, b: z.F[(k + 1) % z.F.length], kind: 'dormer'})));
+  (rf.slopes || []).forEach(sl => sl.F.forEach((a, k) => lines.push({a, b: sl.F[(k + 1) % sl.F.length], kind: 'part'})));
   rf.sides.forEach(sd => lines.push(Object.assign(stripLine(rf.base, sd.inw, sd.c), {kind: 'eave'})));   // Stufe hinter einspringenden Wänden
   if (withBeams) rf.strips.forEach(st => [st.d0, st.d1].forEach(dd => lines.push(Object.assign(stripLine(rf.base, st.inw, st.c + dd), {kind: 'beam', st}))));
   const out = [];

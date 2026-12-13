@@ -16,17 +16,24 @@ function ensureRoof(r, i) {
   const w = r.walls[i]; if (!w.roof) w.roof = {on: false, hk: null, a: null, kinks: []};
   w.roof.kinks = w.roof.kinks || []; return w.roof;
 }
+// Knick: Lage über die Höhe z (Standard) oder über den Abstand d von der Wand (by: 'd', für flache Stücke, z. B. flaches Gaubendach)
+const kinkKey = k => k && k.by === 'd' ? 'd' : 'z';
+const kinkOpen = k => mv(k[kinkKey(k)]) == null || mv(k.a) == null;   // noch nicht ganz gemessen
 // Profil z(d) über dem Abstand d von der Wand: Abschnitte {d0, d1, z0, t, a, kink}; kink = Knick am oberen Ende
 function profileSegs(z0, a0, kinks, minA) {
-  const ks = (kinks || []).map(k => ({k, z: or3(k.z, k.zE, null), a: or3(k.a, k.aE, null)})).filter(k => k.z != null && k.a != null).sort((x, y) => x.z - y.z);
+  const left = (kinks || []).map(k => ({k, by: kinkKey(k), z: or3(k.z, k.zE, null), d: or3(k.d, k.dE, null), a: or3(k.a, k.aE, null)}))
+    .filter(k => k.a != null && (k.by === 'd' ? k.d != null : k.z != null));
   const tn = a => Math.tan(clamp(a, minA, 89.5) * DEG);
   const segs = []; let d = 0, z = z0, a = a0;
-  for (const k of ks) {
-    const t = tn(a);
-    if (k.z <= z + 1e-6 || t < 1e-9) continue;     // Knick unterhalb oder hinter einem flachen Stück: nicht erreichbar
-    const d1 = d + (k.z - z) / t;
-    segs.push({d0: d, d1, z0: z, t, a, kink: k.k});
-    d = d1; z = k.z; a = k.a;
+  while (left.length) {   // jeweils den nächsten erreichbaren Knick nehmen
+    const t = tn(a); let best = null, bd = Infinity;
+    left.forEach(k => {
+      const dp = k.by === 'd' ? k.d : (t < 1e-9 || k.z <= z + 1e-6 ? NaN : d + (k.z - z) / t);   // Höhe hinter einem flachen Stück: nicht erreichbar
+      if (dp > d + 1e-6 && dp < bd) { bd = dp; best = k; }
+    });
+    if (!best) break;
+    segs.push({d0: d, d1: bd, z0: z, t, a, kink: best.k});
+    z += (bd - d) * t; d = bd; a = best.a; left.splice(left.indexOf(best), 1);
   }
   segs.push({d0: d, d1: Infinity, z0: z, t: tn(a), a, kink: null});
   return segs;
@@ -37,7 +44,7 @@ function profZ(segs, d) { const sg = segs.find(s => d <= s.d1 + 1e-12) || segs[s
 function roofVals(r, i) {
   const rf = wallRoof(r, i); if (!rf) return null;
   const hk = or3(rf.hk, rf.hkE, EST.hk), a = or3(rf.a, rf.aE, EST.slope);
-  const kest = (rf.kinks || []).some(k => mv(k.z) == null || mv(k.a) == null);
+  const kest = (rf.kinks || []).some(kinkOpen);
   return {wall: i, hk, a, segs: profileSegs(hk, a, rf.kinks, 0.5), est: {hk: mv(rf.hk) == null, a: mv(rf.a) == null, kinks: kest}, roof: rf};
 }
 // Lage eines Punkts auf Wand i (Abstand ab Ecke i)
@@ -61,7 +68,7 @@ function profilesMeet(g, f) {
 }
 function dormerVals(o) {
   const gh = or3(o.gh, o.ghE, EST.gh), ga = or3(o.ga, o.gaE, EST.ga);
-  return {gh, ga, segs: profileSegs(gh, ga, o.kinks, 0), est: {gh: mv(o.gh) == null, ga: mv(o.ga) == null, kinks: (o.kinks || []).some(k => mv(k.z) == null || mv(k.a) == null)}};
+  return {gh, ga, segs: profileSegs(gh, ga, o.kinks, 0), est: {gh: mv(o.gh) == null, ga: mv(o.ga) == null, kinks: (o.kinks || []).some(kinkOpen)}};
 }
 // Raumform einer Gaube: Tiefe bis zum Anschluss an die Dachschräge
 function dormerGeom(r, o) {
@@ -126,6 +133,7 @@ function sectionProfile(r, s) {
 function segOwner(rf, pl) {
   if (!pl) return {kind: 'top'};
   if (pl.beam) return {kind: 'beam', id: pl.beam};
+  if (pl.part) return {kind: 'part', id: pl.part};
   if (pl.dormer) { const z = rf.zones.find(q => q.o.id === pl.dormer), j = z ? z.pf.list.findIndex(e => e.plane === pl) : 0; return {kind: 'dormer', id: pl.dormer, wall: pl.wall, seg: Math.max(0, j)}; }
   const sd = rf.sides.find(q => q.wall === pl.wall), j = sd ? sd.pf.list.findIndex(e => e.plane === pl) : 0;
   return {kind: 'roof', wall: pl.wall, seg: Math.max(0, j)};

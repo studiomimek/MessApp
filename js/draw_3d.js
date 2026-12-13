@@ -42,14 +42,14 @@ function drawRoof3D(r, line3) {
     if (line3(Q, true)) { ctx.fillStyle = 'rgba(155,149,138,.06)'; ctx.fill(); ctx.strokeStyle = 'rgba(120,114,104,.4)'; ctx.lineWidth = 1; ctx.stroke(); }
   }
   rf.faces.forEach(f => {
-    const Q = f.poly.map(p => [p[0], p[1], f.z(p)]), beam = f.pl && f.pl.beam, dorm = f.piece && f.piece.zone && !beam;
+    const Q = f.poly.map(p => [p[0], p[1], f.z(p)]), beam = f.pl && f.pl.beam, dorm = f.piece && f.piece.zone && !beam, prt = f.pl && f.pl.part;
     if (line3(Q, true)) {
-      ctx.fillStyle = beam ? 'rgba(176,137,104,.35)' : dorm ? 'rgba(160,82,45,.16)' : f.pl ? 'rgba(155,149,138,.16)' : 'rgba(155,149,138,.09)'; ctx.fill();
-      ctx.strokeStyle = beam ? '#8d6e63' : dorm ? 'rgba(160,82,45,.6)' : 'rgba(110,104,94,.65)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = prt ? 'rgba(43,138,62,.16)' : beam ? 'rgba(176,137,104,.35)' : dorm ? 'rgba(160,82,45,.16)' : f.pl ? 'rgba(155,149,138,.16)' : 'rgba(155,149,138,.09)'; ctx.fill();
+      ctx.strokeStyle = prt ? 'rgba(43,138,62,.7)' : beam ? '#8d6e63' : dorm ? 'rgba(160,82,45,.6)' : 'rgba(110,104,94,.65)'; ctx.lineWidth = 1; ctx.stroke();
     }
   });
   stepFaces(rf, rf.pieces, true).forEach(sf => {
-    if (line3(sf.poly, true)) { ctx.fillStyle = sf.kind === 'beam' ? 'rgba(176,137,104,.28)' : 'rgba(160,82,45,.22)'; ctx.fill(); ctx.strokeStyle = sf.kind === 'beam' ? '#8d6e63' : DORMER_COL; ctx.lineWidth = 1.2; ctx.stroke(); }
+    if (line3(sf.poly, true)) { ctx.fillStyle = sf.kind === 'beam' ? 'rgba(176,137,104,.28)' : sf.kind === 'part' ? 'rgba(43,138,62,.14)' : 'rgba(160,82,45,.22)'; ctx.fill(); ctx.strokeStyle = sf.kind === 'beam' ? '#8d6e63' : sf.kind === 'part' ? PART_COL.slope : DORMER_COL; ctx.lineWidth = 1.2; ctx.stroke(); }
   });
   ctx.setLineDash([]);
 }
@@ -78,6 +78,7 @@ function draw3D() {
     drawRoof3D(r, line3);
     r.openings.forEach(o => {
       if (o.type === 'dormer') return;   // Gauben stecken im Raummodell
+      if (o.type === 'roofwin') { const rg = roofWinGeom(r, o); if (line3(rg.Q3, true)) { ctx.fillStyle = 'rgba(77,171,247,.3)'; ctx.fill(); ctx.strokeStyle = '#1c7ed6'; ctx.lineWidth = 1.5; ctx.stroke(); } return; }
       const sp = openingSpan(r, o), g = sp.g;
       const a = g.at(sp.s0), b = g.at(sp.s1), z0 = o.type === 'window' ? (mv(o.sill) != null ? mv(o.sill) : EST.window[2]) : 0;
       const h = mv(o.h) != null ? mv(o.h) : EST[o.type][1];
@@ -86,6 +87,7 @@ function draw3D() {
         ctx.strokeStyle = o.type === 'window' ? '#1c7ed6' : '#8d6e63'; ctx.lineWidth = 1.5; ctx.stroke();
       }
     });
+    drawParts3D(r, line3);   // Einbauten (parts.js)
     r.sections.forEach(s => {
       const ln = sectionLine(r, s); if (!ln) return;
       const pr = sectionProfile(r, s), col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length];

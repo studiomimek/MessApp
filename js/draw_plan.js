@@ -79,10 +79,19 @@ function drawBeamsPlan(r) {
       const pc = okPoly(clipHalf(clipHalf(rf.base, -st.inw[0], -st.inw[1], st.c + st.d0), st.inw[0], st.inw[1], -st.c - st.d1));
       if (pc) { ctx.setLineDash([]); ctx.beginPath(); poly(pc.map(w2s)); ctx.fillStyle = 'rgba(232,89,12,.12)'; ctx.fill(); }
     }
+    if (mv(st.bm.x) != null) {   // fester Abstand von der Wand: Maßlinie senkrecht zur Wand
+      const g = wallGeom(r, st.bm.wall), p0 = g.at(g.L * 0.3), p1 = add(p0, mul(st.inw, st.d0)), A0 = w2s(p0), A1 = w2s(p1);
+      ctx.save(); ctx.setLineDash([]); ctx.strokeStyle = col; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(A0[0], A0[1]); ctx.lineTo(A1[0], A1[1]); ctx.stroke();
+      [A0, A1].forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fillStyle = col; ctx.fill(); });
+      const mm = lerp(A0, A1, .5);
+      label((st.bm.x.src === 'lock' ? '🔒' : '') + fmtM(mv(st.bm.x)), mm[0], mm[1], {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(A1[0] - A0[0], A1[1] - A0[1])});
+      ctx.restore();
+    }
     if (best && dist(best[0], best[1]) > 70) {
       const [A, B] = best, m = lerp(A, B, .5), n = norm([B[1] - A[1], A[0] - B[0]]), toIn = dot(n, sv2(st.inw)) > 0 ? 1 : -1;
       ctx.setLineDash([]);
-      label(beamName(r, st.bm) + ' UK ' + (st.est.z ? '≈' : '') + fmt(st.z, 2), m[0] + n[0] * 10 * toIn, m[1] + n[1] * 10 * toIn, {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(B[0] - A[0], B[1] - A[1])});
+      label(beamName(r, st.bm) + ' UK ' + (st.est.z ? '≈' : st.bm.z && st.bm.z.src === 'lock' ? '🔒' : '') + fmt(st.z, 2), m[0] + n[0] * 10 * toIn, m[1] + n[1] * 10 * toIn, {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(B[0] - A[0], B[1] - A[1])});
     }
   });
   ctx.restore();
@@ -116,12 +125,13 @@ function drawRoom(r, selected) {
   ctx.beginPath(); poly(outer); poly(S.slice().reverse());
   ctx.fillStyle = '#d9d4ca'; ctx.fill('evenodd');
   // Boden
-  ctx.beginPath(); poly(S); ctx.fillStyle = selected ? '#fffdf9' : '#fbfaf7'; ctx.fill();
+  ctx.beginPath(); poly(S); ctx.fillStyle = r.outside ? (selected ? '#eef7ee' : '#f2f8f1') : selected ? '#fffdf9' : '#fbfaf7'; ctx.fill();   // Außenraum grünlich
   // Öffnungen (schneiden das Wandband)
   r.openings.forEach(o => drawOpening(r, o, selected));
   // Höhenlinien unter Schrägen (1,0 / 1,5 / 2,0 m)
   if (P.settings.heightLines !== false) drawHeightLines(r);
   drawBeamsPlan(r);
+  drawPartsPlan(r, selected);   // Einbauten (parts.js)
   // Umrisse
   ctx.beginPath(); poly(outer); ctx.strokeStyle = '#9b958a'; ctx.lineWidth = 1; ctx.stroke();
   ctx.beginPath(); poly(S); ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 2; ctx.stroke();
@@ -181,15 +191,15 @@ function drawRoom(r, selected) {
   }
   // Raumname und Fläche
   const c = w2s(polyCentroid(pts));
-  label(r.name || 'Raum', c[0], c[1] - 9, {size: 14, weight: 700});
-  const st = roomStatus(r);
-  label(fmt(sol.area, 2) + ' m²' + (st.level === 'ok' ? '  ✓' : st.level === 'err' || st.level === 'warn' ? '  ⚠' : ''), c[0], c[1] + 9,
+  label((r.name || 'Raum') + (r.outside ? ' (außen)' : ''), c[0], c[1] - 9, {size: 14, weight: 700});
+  const st = roomStatus(r), rfA = roomRoof(r), net = rfA.ded && rfA.ded.area > 1e-4;
+  label(fmt(net ? rfA.area : sol.area, 2) + ' m²' + (net ? ' netto' : '') + (st.level === 'ok' ? '  ✓' : st.level === 'err' || st.level === 'warn' ? '  ⚠' : ''), c[0], c[1] + 9,
     {size: 12, weight: 500, color: st.level === 'err' ? '#d6336c' : st.level === 'warn' ? '#c77700' : '#555'});
   ctx.restore();
 }
 // Stelle auf der Wand (0..1) für das Wandmaß, möglichst nicht über einer Öffnung
 function freeSpot(r, i, L) {
-  const spans = r.openings.filter(o => o.wall === i).map(o => { const sp = openingSpan(r, o); return [sp.s0 - 0.15, sp.s1 + 0.15]; }).sort((a, b) => a[0] - b[0]);
+  const spans = r.openings.filter(o => o.wall === i && o.type !== 'roofwin').map(o => { const sp = openingSpan(r, o); return [sp.s0 - 0.15, sp.s1 + 0.15]; }).sort((a, b) => a[0] - b[0]);
   if (!spans.length || L <= 0) return 0.5;
   let best = null, cur = 0;
   const consider = (a, b) => { if (b - a > (best ? best[1] - best[0] : -1)) best = [a, b]; };
@@ -205,6 +215,7 @@ function drawOpening(r, o, selected) {
   const isSel = selected && UI.sel && UI.sel.kind === 'opening' && UI.sel.id === o.id;
   const act = UI.active && UI.active.startsWith('o:' + r.id + ':' + o.id);
   const col = act ? '#e8590c' : isSel ? '#1c6fd1' : '#1d1d1f';
+  if (o.type === 'roofwin') { drawRoofWinPlan(r, o, sp, isSel, act); return; }   // Dachfenster liegt in der Dachfläche (parts.js)
   if (o.type !== 'dormer') {
     ctx.beginPath(); poly([A, B, Bo, Ao]); ctx.fillStyle = '#fffdf9'; ctx.fill();
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(Ao[0], Ao[1]); ctx.moveTo(B[0], B[1]); ctx.lineTo(Bo[0], Bo[1]);
@@ -240,24 +251,27 @@ function drawOpening(r, o, selected) {
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.strokeStyle = dc; ctx.lineWidth = 3; ctx.stroke();
     const m = lerp(c1, c2, 0.5), mm = lerp(lerp(A, B, .5), m, .5), wv = mv(o.w);
     label(openingName(r, o), mm[0], mm[1] - 9, {size: 12, color: '#fff', bg: DORMER_COL, weight: 700});
-    label(wv != null ? fmtM(wv) : '≈' + fmt(sp.w, 2), mm[0], mm[1] + 11, {size: 11, color: wv != null ? '#1c6fd1' : '#9a9a9f', italic: wv == null, bg: 'rgba(255,253,249,.85)'});
+    label(wv != null ? (o.w.src === 'lock' ? '🔒' : '') + fmtM(wv) : '≈' + fmt(sp.w, 2), mm[0], mm[1] + 11, {size: 11, color: wv != null ? '#1c6fd1' : '#9a9a9f', italic: wv == null, bg: 'rgba(255,253,249,.85)'});
   }
   if (isSel || act) {
     ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.stroke();
   }
-  // Breite und gesperrter Abstand
-  if (V.s > 35) {
-    const q = sv2(inw), m = lerp(A, B, 0.5), w = mv(o.w);
-    if (o.type !== 'dormer') label((w != null ? fmtM(w) : '≈' + fmt(sp.w, 2)), m[0] + q[0] * 36, m[1] + q[1] * 36, {size: 11, weight: w != null ? 600 : 400, italic: w == null, color: w != null ? '#1c6fd1' : '#9a9a9f', rot: readableRot(B[0] - A[0], B[1] - A[1])});
-    if (sp.locked) {   // gesperrter Abstand als Maßlinie außen vor der Wand
-      const p0 = o.pos.ref === 'a' ? g.at(0) : g.at(g.L), p1 = o.pos.ref === 'a' ? a : b, off = t + 14 / V.s;
-      const P0 = w2s(add(p0, mul(out, off))), P1 = w2s(add(p1, mul(out, off)));
-      ctx.beginPath(); ctx.moveTo(P0[0], P0[1]); ctx.lineTo(P1[0], P1[1]); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1; ctx.stroke();
-      [P0, P1].forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fillStyle = '#1c6fd1'; ctx.fill(); });
-      const mm = lerp(P0, P1, .5), qo = sv2(out), src = o.pos.d && o.pos.d.src;
-      if (dist(P0, P1) > 30) label((src === 'lock' ? '🔒' : '') + fmtM(mv(o.pos.d)), mm[0] + qo[0] * 10, mm[1] + qo[1] * 10, {size: 11, color: '#1c6fd1', bg: 'rgba(246,245,242,.9)', rot: readableRot(P1[0] - P0[0], P1[1] - P0[1])});
-    }
+  // Breite und fester Abstand: feste (gemessene oder gesperrte) Maße immer, geschätzte nur bei genug Zoom
+  {
+    const q = sv2(inw), m = lerp(A, B, 0.5), w = mv(o.w), lk = mm => mm && mm.src === 'lock' ? '🔒' : '';
+    if (o.type !== 'dormer' && (V.s > 35 || w != null)) label((w != null ? lk(o.w) + fmtM(w) : '≈' + fmt(sp.w, 2)), m[0] + q[0] * 36, m[1] + q[1] * 36, {size: 11, weight: w != null ? 600 : 400, italic: w == null, color: w != null ? '#1c6fd1' : '#9a9a9f', rot: readableRot(B[0] - A[0], B[1] - A[1])});
+    if (sp.locked && mv(o.pos.d) != null) dimAlongWall(g, o.pos.ref === 'a' ? 0 : g.L, o.pos.ref === 'a' ? sp.s0 : sp.s1, t + 14 / V.s, lk(o.pos.d) + fmtM(mv(o.pos.d)), '#1c6fd1');
   }
+}
+// Maßlinie außen vor der Wand g, von s0 bis s1 (Lage auf der Wand), im Abstand off
+function dimAlongWall(g, s0, s1, off, txt, col) {
+  const out = g.n, P0 = w2s(add(g.at(s0), mul(out, off))), P1 = w2s(add(g.at(s1), mul(out, off)));
+  ctx.save(); ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.moveTo(P0[0], P0[1]); ctx.lineTo(P1[0], P1[1]); ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
+  [P0, P1].forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, 7); ctx.fillStyle = col; ctx.fill(); });
+  const mm = lerp(P0, P1, .5), qo = sv2(out), big = dist(P0, P1) > 30;
+  label(txt, mm[0] + qo[0] * (big ? 10 : 22), mm[1] + qo[1] * (big ? 10 : 22), {size: 11, color: col, bg: 'rgba(246,245,242,.9)', rot: readableRot(P1[0] - P0[0], P1[1] - P0[1])});
+  ctx.restore();
 }
 function drawSectionLine(r, s, selected) {
   const ln = sectionLine(r, s); if (!ln) return;
@@ -272,6 +286,10 @@ function drawSectionLine(r, s, selected) {
     ctx.beginPath(); ctx.moveTo(q[0] + h[0] * 6, q[1] + h[1] * 6); ctx.lineTo(q[0] + w[0] * 5, q[1] + w[1] * 5); ctx.lineTo(q[0] - w[0] * 5, q[1] - w[1] * 5); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
   });
   const u = sv2(ln.u);
+  if (s.pos && s.pos.d && mv(s.pos.d) != null) {   // feste Lage des Schnitts auf der Wand: immer zeigen
+    const g = wallGeom(r, s.wall), st = posOnWall(r, s.wall, ln.S);
+    dimAlongWall(g, s.pos.ref === 'b' ? g.L : 0, st, wallT(r, s.wall) + 30 / V.s, (s.pos.d.src === 'lock' ? '🔒' : '') + fmtM(mv(s.pos.d)), col);
+  }
   label(s.name, A[0] - u[0] * 16, A[1] - u[1] * 16, {size: 12, color: '#fff', bg: col});
   label(s.name, B[0] + u[0] * 16, B[1] + u[1] * 16, {size: 12, color: '#fff', bg: col});
 }
@@ -279,7 +297,19 @@ const sectionIndex = s => { let k = 0; for (const r of P.rooms) for (const x of 
 function drawToolOverlay() {
   const g = typeof G !== 'undefined' ? G : null;
   if (UI.view === 'plan') drawSelExtras();
-  if (g && /^(dragWall|dragVertex|dragBeam|rotRoom|rotSection)$/.test(g.kind) && g.lbl) { const q = w2s(g.lbl.p); label(g.lbl.t, q[0], q[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'}); }
+  if (g && /^(dragWall|dragVertex|dragBeam|rotRoom|rotSection|dragMulti|dragPart|dragPartSize)$/.test(g.kind) && g.lbl) { const q = w2s(g.lbl.p); label(g.lbl.t, q[0], q[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'}); }
+  if (UI.view === 'plan' && UI.msel.length) {   // per Rahmen gewählte Ecken
+    ctx.save();
+    mselPts().forEach(q => { const s = w2s(q); ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, 7); ctx.fillStyle = 'rgba(28,111,209,.25)'; ctx.fill(); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 2; ctx.stroke(); });
+    const bb = mselBox(); if (bb && UI.msel.length > 1) { ctx.setLineDash([6, 4]); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1.2; ctx.strokeRect(bb[0] - 14, bb[1] - 14, bb[2] - bb[0] + 28, bb[3] - bb[1] + 28); }
+    ctx.restore();
+  }
+  if (g && g.kind === 'fence') {
+    const a = w2s(g.a), b = w2s(g.b);
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.fillStyle = 'rgba(28,111,209,.08)'; ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1.5;
+    ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    ctx.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.restore();
+  }
   if (g && ghostMark && UI.view === 'plan') { const q = w2s(ghostMark); ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 7); ctx.strokeStyle = '#c2255c'; ctx.lineWidth = 2.5; ctx.stroke(); }
   // per Rechteck gewählte Notizen
   if (UI.tool === 'note' && UI.noteMode === 'box' && UI.notesSel.length) {

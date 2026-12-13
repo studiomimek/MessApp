@@ -47,6 +47,7 @@ input { -webkit-user-select: text; user-select: text; }
 #bFit svg { width: 24px; height: 24px; fill: none; stroke: #1d1d1f; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
 #cv { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+#ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; display: block; }   /* laufender Stiftstrich */
 #panel { width: 340px; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px 80px; }
 #panel.hide { display: none; }
 @media (max-width: 900px) { #panel { width: 300px; } }

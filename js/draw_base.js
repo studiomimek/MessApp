@@ -6,6 +6,15 @@
    11  Zeichnen: Grundriss, Schnitt, 3D
    ========================================================= */
 const cv = $('#cv'), ctx = cv.getContext('2d');
+// Eigene Ebene für den laufenden Stiftstrich: nur das neue Stück wird gezeichnet, die Zeichnung darunter bleibt stehen (flüssiges Schreiben)
+const ink = $('#ink'), ictx = ink ? ink.getContext('2d') : null;
+let inkOn = false;
+function inkClear() { if (!ictx) return; ictx.setTransform(1, 0, 0, 1, 0, 0); ictx.clearRect(0, 0, ink.width, ink.height); inkOn = false; }
+function inkSeg(a, b, color, width) {
+  if (!ictx) return false;
+  ictx.setTransform(DPR, 0, 0, DPR, 0, 0); ictx.strokeStyle = color; ictx.lineWidth = width; ictx.lineCap = 'round'; ictx.lineJoin = 'round';
+  ictx.beginPath(); ictx.moveTo(a[0], a[1]); ictx.lineTo(b[0], b[1]); ictx.stroke(); inkOn = true; return true;
+}
 let CW = 0, CH = 0, DPR = 1, drawQueued = false;
 const V = {s: 60, ox: 200, oy: 500};            // Grundriss: Pixel je Meter, Ursprung
 const SV = {};                                   // Schnittansichten: je Schnitt {s, ox, oy}
@@ -24,10 +33,12 @@ function resize() {
   DPR = window.devicePixelRatio || 1;
   CW = rc.width; CH = rc.height;
   cv.width = Math.round(CW * DPR); cv.height = Math.round(CH * DPR);
+  if (ink) { ink.width = cv.width; ink.height = cv.height; inkOn = false; }
   draw();
 }
 function draw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); } }
 function drawNow() {
+  if (inkOn) inkClear();   // volle Zeichnung enthält den Strich selbst
   if (pvOpen()) { pvDrawNow(); return; }   // [Fotos] Foto-Ansicht liegt über der Zeichenfläche
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, CW, CH);

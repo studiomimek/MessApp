@@ -43,6 +43,9 @@ function deleteCorner(r, i) {
   r.openings.forEach(o => { if (o.wall === i) o.wall = (i - 1 + n) % n; if (o.wall > i) o.wall--; if (o.wall >= n - 1) o.wall = 0; });
   r.sections.forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
   (r.beams || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
+  (r.parts || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
+  (r.ceils || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
+  if (typeof photosDeleteCorner === 'function') photosDeleteCorner(r, i, n);   // [Fotos]
   const fixW = w => { if (w === i) w = (i - 1 + n) % n; if (w > i) w--; if (w >= n - 1) w = 0; return w; };
   if (r.dock) r.dock.wall = fixW(r.dock.wall);
   P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id) c.dock.toWall = fixW(c.dock.toWall); });
@@ -55,13 +58,19 @@ function shiftRefs(r, i, d) {   // nach dem Teilen von Wand i: Verweise auf spä
   r.openings.forEach(o => { if (o.wall > i) o.wall += d; });
   r.sections.forEach(s => { if (s.wall > i) s.wall += d; });
   (r.beams || []).forEach(s => { if (s.wall > i) s.wall += d; });
+  (r.parts || []).forEach(s => { if (s.wall > i) s.wall += d; });
+  (r.ceils || []).forEach(s => { if (s.wall > i) s.wall += d; });
+  if (typeof photosShiftWalls === 'function') photosShiftWalls(r, i, d);   // [Fotos] Fotos an Wänden
 }
 function addOpening(r, type, wall, t) {
   const o = {id: uid(), type, wall, w: null, h: null, sill: null, pos: {t: t != null ? t : 0.5}};
   r.openings.push(o);
-  UI.sel = {kind: 'opening', id: o.id}; UI.active = 'o:' + r.id + ':' + o.id + ':w';
+  if (UI.view.startsWith('sec:')) UI.ssel = {kind: type === 'dormer' ? 'dormer' : 'opening', id: o.id};   // im Schnitt angelegt: dort gewählt
+  else UI.sel = {kind: 'opening', id: o.id};
+  UI.active = 'o:' + r.id + ':' + o.id + ':w';
   commit(); setTool('select'); renderAll();
   toast(TYPES[type] + ' gesetzt. Jetzt die Breite messen.');
+  return o;
 }
 function addSection(r, wall, t, ang) {
   const s = {id: uid(), name: 'S' + (P.rooms.reduce((k, x) => k + x.sections.length, 0) + 1), wall, pos: {t}, ang};
@@ -92,6 +101,7 @@ function selectItem(r, sel) {
   }
   if (sel.kind === 'section') UI.active = null;
   if (sel.kind === 'beam') UI.active = firstOpen('b:' + r.id + ':' + sel.id + ':', ['z', 'x', 'b']);
+  if (sel.kind === 'part') { const pt = (r.parts || []).find(x => x.id === sel.id); if (pt) UI.active = firstOpen('e:' + r.id + ':' + sel.id + ':', partOrder(pt)); }
   renderAll();
 }
 

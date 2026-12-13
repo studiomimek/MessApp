@@ -21,6 +21,21 @@ function pointInPoly(p, P) {
   }
   return inside;
 }
+// Punkt sicher im Inneren (Schwerpunkt, wenn er gut innen liegt; sonst der Punkt mit größtem Abstand zum Rand, Rastersuche)
+function innerPoint(P) {
+  const edgeD = q => Math.min(...P.map((a, i) => segDist(q, a, P[(i + 1) % P.length]).d));
+  const c = polyCentroid(P);
+  if (pointInPoly(c, P) && edgeD(c) > 0.25) return c;
+  const xs = P.map(q => q[0]), ys = P.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let best = c, bd = pointInPoly(c, P) ? edgeD(c) : -1;
+  for (let step = Math.max(x1 - x0, y1 - y0) / 24, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, span = Math.max(x1 - x0, y1 - y0) / 2, k = 0; k < 4; k++, span /= 3, step /= 3) {
+    for (let x = cx - span; x <= cx + span + 1e-9; x += step) for (let y = cy - span; y <= cy + span + 1e-9; y += step) {
+      const q = [x, y]; if (!pointInPoly(q, P)) continue; const d = edgeD(q); if (d > bd) { bd = d; best = q; }
+    }
+    cx = best[0]; cy = best[1];
+  }
+  return best;
+}
 function segDist(p, a, b) {
   const d = sub(b, a), l2 = dot(d, d);
   const t = l2 ? clamp(dot(sub(p, a), d) / l2, 0, 1) : 0;

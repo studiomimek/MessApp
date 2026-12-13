@@ -10,7 +10,7 @@ const UI = {
   view: 'plan',               // 'plan' | 'sec:<id>' | '3d'
   tool: 'select',
   room: null,                 // gewählter Raum (id)
-  sel: null,                  // Grundriss: {kind:'wall'|'corner'|'opening'|'diag'|'section'|'beam'|'room', i|id}
+  sel: null,                  // Grundriss: {kind:'wall'|'corner'|'opening'|'diag'|'section'|'beam'|'part'|'room', i|id}
   ssel: null,                 // Schnitt: {kind:'roof', wall} | {kind:'dormer'|'beam'|'opening', id} | {kind:'top'}
   active: null,               // Ziel für den nächsten Messwert (Feldpfad)
   editing: null,              // Feldpfad mit offener Handeingabe
@@ -22,6 +22,7 @@ const UI = {
   noteMode: 'pen',
   note: null,                  // gewählte Notiz (id)
   notesSel: [],                // per Rechteck gewählte Notizen (ids)
+  msel: [],                    // per Rahmen gewählte Ecken im Grundriss [{room, i}]
 };
 const LS_KEY = 'messapp.project.v1', LS_BAK = 'messapp.backup.';
 let hist = [], hi = -1, saveT = null, lastBackup = 0;
@@ -76,7 +77,7 @@ function migrateDormers() {
 // Version 0.5: Dachwerte der Schnitte gehen an ihre Wände, Decke an den Raum, Pfetten an den Raum (mit Wand)
 function migrateV5() {
   P.rooms.forEach(r => {
-    r.beams = r.beams || [];
+    r.beams = r.beams || []; r.parts = r.parts || [];
     r.sections.forEach(s => {
       if (!s.L && !s.R && s.top === undefined && !s.beams) return;
       const ln = sectionLine(r, s);
@@ -105,12 +106,13 @@ function setProject(p, keepHist) {
   UI.floor = (P.ui && P.floors.some(f => f.id === P.ui.floor) && P.ui.floor) || (fr ? fr.floor : P.floors[0].id);
   UI.overlay = P.ui && P.floors.some(f => f.id === P.ui.overlay) ? P.ui.overlay : null;
   if (fr && fr.floor !== UI.floor) { const x = P.rooms.filter(q => q.floor === UI.floor); UI.room = x.length ? x[x.length - 1].id : null; }
-  UI.sel = null; UI.ssel = null; UI.notesSel = []; UI.active = null; UI.view = 'plan'; UI.editing = null;
+  UI.sel = null; UI.ssel = null; UI.notesSel = []; UI.msel = []; UI.active = null; UI.view = 'plan'; UI.editing = null;
   if (!keepHist) { hist = [JSON.stringify(P)]; hi = 0; }
   solveCache.clear();
   saveLocal(); updateUndo();
 }
 function validateSel() {
+  UI.msel = (UI.msel || []).filter(m => { const r = roomById(m.room); return r && r.floor === UI.floor && m.i < r.sketch.length; });
   if (!P.floors.some(f => f.id === UI.floor)) UI.floor = P.floors[0].id;
   if (UI.overlay && (!P.floors.some(f => f.id === UI.overlay) || UI.overlay === UI.floor)) UI.overlay = null;
   if (UI.note && !P.notes.some(n => n.id === UI.note && n.floor === UI.floor)) UI.note = null;
@@ -125,10 +127,11 @@ function validateSel() {
     if (s.kind === 'diag' && !r.diags.find(o => o.id === s.id)) UI.sel = null;
     if (s.kind === 'section' && !r.sections.find(o => o.id === s.id)) UI.sel = null;
     if (s.kind === 'beam' && !(r.beams || []).find(o => o.id === s.id)) UI.sel = null;
+    if (s.kind === 'part' && !(r.parts || []).find(o => o.id === s.id)) UI.sel = null;
   }
   if (UI.ssel) {
     const f = UI.view.startsWith('sec:') && findSection(UI.view.slice(4)), q = UI.ssel, rr = f && f.r;
-    if (!rr || (q.kind === 'roof' && !(q.wall < rr.walls.length)) || ((q.kind === 'dormer' || q.kind === 'opening') && !rr.openings.find(o => o.id === q.id)) || (q.kind === 'beam' && !(rr.beams || []).find(o => o.id === q.id))) UI.ssel = null;
+    if (!rr || (q.kind === 'roof' && !(q.wall < rr.walls.length)) || ((q.kind === 'dormer' || q.kind === 'opening') && !rr.openings.find(o => o.id === q.id)) || (q.kind === 'beam' && !(rr.beams || []).find(o => o.id === q.id)) || (q.kind === 'part' && !(rr.parts || []).find(o => o.id === q.id))) UI.ssel = null;
   }
   if (UI.notesSel.length) { const ids = new Set(floorNotes().map(n => n.id)); UI.notesSel = UI.notesSel.filter(id => ids.has(id)); }
   if (UI.active && !field(UI.active)) UI.active = null;

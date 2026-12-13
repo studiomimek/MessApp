@@ -18,13 +18,14 @@ const IC = {
   fit: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   note: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/><path d="M13 20h7"/>',
   beam: '<path d="M3 9l18 0M3 13l18 0"/><path d="M3 9v4M21 9v4"/><path d="M6 13l3-4M10 13l3-4M14 13l3-4" stroke-width="1.1"/><path d="M4 19h16" stroke-dasharray="4 2 1 2"/>',
+  part: '<rect x="4" y="4" width="7" height="7"/><path d="M4 4l7 7M11 4l-7 7" stroke-width="1.1"/><path d="M14 20V13h7"/><path d="M14 13l7 7" stroke-dasharray="2 2"/>',
   snap: '<path d="M6 4v7a6 6 0 0 0 12 0V4"/><path d="M6 4h3v7a3 3 0 0 0 6 0V4h3"/><path d="M6 8h3M15 8h3"/>',
 };
-const TOOLS = [['select', 'Auswahl'], ['sketch', 'Skizze'], ['corners', 'Ecken'], ['rect', 'Rechteck'], '-', ['door', 'Tür'], ['window', 'Fenster'], ['dormer', 'Gaube'], ['beam', 'Pfette'], '-', ['diag', 'Diagonale'], ['section', 'Schnitt'], ['note', 'Notiz'], '-', ['snap', 'Fang']];
+const TOOLS = [['select', 'Auswahl'], ['sketch', 'Skizze'], ['corners', 'Ecken'], ['rect', 'Rechteck'], '-', ['door', 'Tür'], ['window', 'Fenster'], ['dormer', 'Gaube'], ['beam', 'Pfette'], ['part', 'Einbau'], '-', ['diag', 'Diagonale'], ['section', 'Schnitt'], ['note', 'Notiz'], '-', ['snap', 'Fang']];
 const svgI = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + IC[k] + '</svg>';
 
 // Grundriss: alle Werkzeuge; Schnitt: Auswahl, Notiz, Fang; 3D: keine
-const SEC_TOOLS = ['select', 'note', 'snap'];
+const SEC_TOOLS = ['select', 'door', 'window', 'dormer', 'beam', 'note', 'photo', 'snap'];   // im Schnitt anlegen wie im Grundriss
 function renderTools() {
   if (pvOpen()) { pvRenderTools(); return; }   // [Fotos]
   const plan = UI.view === 'plan', sec = UI.view.startsWith('sec:'), show = plan || sec;
@@ -45,14 +46,18 @@ function setTool(t) {
   if (t === 'fit') { if (UI.view === 'plan') fitPlan(); else if (UI.view === '3d') fit3D(); else delete SV[UI.view.slice(4)]; draw(); return; }
   if (t === 'snap') { P.settings.snap = !P.settings.snap; scheduleSave(); renderTools(); toast(P.settings.snap ? 'Fang an: Raster und 45°-Winkel' : 'Fang aus: frei zeichnen'); return; }
   if (TOOLSTATE && TOOLSTATE.kind === 'corners' && TOOLSTATE.pts.length >= 3 && t !== 'corners') finishCorners();
-  UI.tool = t; TOOLSTATE = null; UI.notesSel = [];
+  UI.tool = t; TOOLSTATE = null; UI.notesSel = []; if (t !== 'select') UI.msel = [];
   const hints = {sketch: 'Umriss des Raums grob zeichnen', corners: 'Ecken nacheinander antippen, zum Schließen die erste Ecke antippen', rect: 'Rechteck aufziehen',
     door: 'Auf die Wand tippen, wo die Tür ist', window: 'Auf die Wand tippen, wo das Fenster ist', dormer: 'Auf die Wand tippen, wo die Gaube ist',
     diag: 'Erste Ecke antippen, dann die gegenüberliegende', section: 'Linie quer durch den Raum ziehen, von der Wand mit der Schräge aus',
     note: 'Notizen frei zeichnen. Unten auf Text, Radierer oder Wählen (Rechteck) umschalten', beam: 'In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft',
+    part: 'In den Raum tippen, wo die Wand, Stütze, Schräge oder Bodenöffnung liegt. Art und Maße rechts', 
     dock: 'Jetzt die Wand des Nachbarraums antippen, an die dieser Raum grenzt', movefloor: 'Ziehen verschiebt alle Räume und Notizen dieses Geschosses'};
+  if (UI.view.startsWith('sec:')) Object.assign(hints, {door: 'Auf die linke oder rechte Wand tippen: die Tür kommt dorthin, wo der Schnitt die Wand trifft',
+    window: 'Auf die linke oder rechte Wand tippen: das Fenster kommt dorthin, wo der Schnitt die Wand trifft. Auf die Dachschräge tippen: Dachflächenfenster', dormer: 'Auf die Seite mit der Schräge tippen: die Gaube kommt an diese Wand, an die Stelle des Schnitts',
+    beam: 'Dorthin tippen, wo die Pfette im Schnitt sitzt (Unterkante)', note: 'Notizen im Schnitt zeichnen. Unten auf Text, Radierer oder Wählen umschalten'});
   if (t === 'note' && !UI.noteMode) UI.noteMode = 'pen';
-  const h = $('#hint'); h.textContent = hints[t] || ''; h.classList.toggle('on', !!hints[t] && UI.view === 'plan');
+  const h = $('#hint'); h.textContent = hints[t] || ''; h.classList.toggle('on', !!hints[t] && UI.view !== '3d');
   renderTools(); renderActbar(); draw();
 }
 function renderTabs() {
@@ -65,13 +70,13 @@ function renderTabs() {
 }
 function setView(v) {
   closePhotoView(true);   // [Fotos]
-  if (UI.view !== v) { UI.ssel = null; UI.note = null; UI.notesSel = []; }
+  if (UI.view !== v) { UI.ssel = null; UI.note = null; UI.notesSel = []; UI.msel = []; }
   UI.view = v; UI.editing = null; TOOLSTATE = null;
   if (typeof closeQE === 'function') closeQE();
   if (v.startsWith('sec:') && !SEC_TOOLS.includes(UI.tool)) UI.tool = 'select';
   if (v.startsWith('sec:')) { const f = findSection(v.slice(4)); if (f) { UI.room = f.r.id; UI.sel = {kind: 'section', id: f.s.id}; } }
   if (v === '3d') fit3D();
-  $('#hint').classList.toggle('on', v === 'plan' && !!$('#hint').textContent && UI.tool !== 'select');
+  $('#hint').classList.toggle('on', v !== '3d' && !!$('#hint').textContent && UI.tool !== 'select');
   renderAll();
 }
 function renderActbar() {

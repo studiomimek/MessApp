@@ -28,3 +28,4 @@ select.txt { -webkit-appearance: menulist; }
 /* Aufmaßblatt */
 .pdfopt .seg button.on { background: var(--sel-bg); color: var(--sel); }
 .pdfopt .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.phmini { width: 44px; height: 34px; object-fit: cover; border-radius: 4px; margin-right: 8px; flex: none; }

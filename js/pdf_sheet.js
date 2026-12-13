@@ -10,6 +10,8 @@ const sheetOpt = () => Object.assign({}, SHEET_DEF, P.sheet || {});
 const SH = {band: '#d3cec4', ink: '#1d1d1f', gray: '#6b6b70', blue: '#1c6fd1', est: '#8a8a8f', hl: {1: '#e8590c', 1.5: '#e0a100', 2: '#2b8a3e'}, beam: '#8d6e63', note: '#2b4c7e'};
 const pdfM = v => fmt(v, P.settings.decimals);          // Maß wie in der App
 const pdfA = v => fmt(v, 2);                             // Fläche/Volumen
+// Pfette des Raums zu einem Streifen aus roomRoof (der Zwischenspeicher kann nach Rückgängig/Öffnen ältere Objekte halten)
+const sheetBeam = (r, bm) => (r.beams || []).find(x => x.id === bm.id) || bm;
 
 /* ---------- Menü und Dialog ---------- */
 $('#mExport').insertAdjacentHTML('afterend', '<button class="mi" id="mPdf">📄 Aufmaßblatt als PDF</button>');
@@ -142,6 +144,7 @@ function sheetRoomBase(pg, r, T, k) {
   pg.save().fillColor(SH.band); pg.path(outer, true); pg.path(S2.slice().reverse(), true); pg.doFill(true); pg.restore();
   // Öffnungen
   r.openings.forEach(o => {
+    if (o.type === 'roofwin') { const Q = roofWinGeom(r, o).Q.map(T); pg.polygon(Q, {fill: '#4dabf7', alpha: 0.15}); pg.polygon(Q, {color: '#1c7ed6', w: 0.3, dash: [1.2, 0.6]}); pg.line(Q[0], Q[2], {color: '#1c7ed6', w: 0.15}); return; }   // Dachfenster (0.7)
     const sp = openingSpan(r, o), g = sp.g, t = wallT(r, o.wall);
     const a = g.at(Math.max(sp.s0, 0)), b = g.at(Math.min(sp.s1, g.L)), out = g.n, inw = mul(out, -1);
     const A = T(a), B = T(b), Ao = T(add(a, mul(out, t))), Bo = T(add(b, mul(out, t)));
@@ -162,6 +165,14 @@ function sheetRoomBase(pg, r, T, k) {
       pg.polygon([A, B, c2, c1], {color: '#a0522d', w: 0.3, dash: [1.6, 0.8]});
     }
   });
+  // Einbauten (0.7): Wände und Stützen grau, Bodenöffnungen gekreuzt, Schrägen grün mit Pfeil
+  (r.parts || []).forEach(pt => {
+    if (!(pt.wall < r.walls.length)) return;
+    const F = partGeom(r, pt).F.map(T);
+    if (pt.kind === 'wall' || pt.kind === 'col') { pg.polygon(F, {fill: SH.band}); pg.polygon(F, {color: SH.ink, w: 0.3}); if (pt.kind === 'col') { pg.line(F[0], F[2], {color: SH.ink, w: 0.15}); pg.line(F[1], F[3], {color: SH.ink, w: 0.15}); } }
+    else if (pt.kind === 'void') { pg.polygon(F, {color: '#c2255c', w: 0.3, dash: [1.4, 0.7]}); pg.line(F[0], F[2], {color: '#c2255c', w: 0.15, dash: [1.4, 0.7]}); pg.line(F[1], F[3], {color: '#c2255c', w: 0.15, dash: [1.4, 0.7]}); }
+    else { pg.polygon(F, {fill: '#2b8a3e', alpha: 0.08}); pg.polygon(F, {color: '#2b8a3e', w: 0.3, dash: [2, 0.6, 0.4, 0.6]}); const pv = partVals(pt), lo = pv.z0 <= pv.z1; pg.line(lerp(F[lo ? 0 : 1], F[lo ? 3 : 2], .5), lerp(F[lo ? 1 : 0], F[lo ? 2 : 3], .5), {color: '#2b8a3e', w: 0.25}); }
+  });
   // Höhenlinien und Pfetten
   const rf = roomRoof(r);
   if (rf.sloped) [1, 1.5, 2].forEach(h => heightLines(r, h).forEach(([p, q]) => pg.line(T(p), T(q), {color: SH.hl[h], w: 0.3, dash: [1.4, 0.8]})));
@@ -176,7 +187,7 @@ function sheetRoomBase(pg, r, T, k) {
     });
     if (best && dist(best[0], best[1]) * k > 18) {
       const A = T(best[0]), B = T(best[1]), m = lerp(A, B, .5), iw = [st.inw[0], -st.inw[1]];
-      pg.text(beamName(r, st.bm) + ' UK ' + (st.est.z ? '~' + fmt(st.z, 2) : pdfM(st.z)), m[0] + iw[0] * 1.8, m[1] + iw[1] * 1.8, {size: 6, font: st.est.z ? 'I' : 'B', color: SH.beam, align: 'center', valign: 'middle', rot: readableRot(B[0] - A[0], B[1] - A[1]), bg: '#fff', pad: 0.3});
+      pg.text(beamName(r, sheetBeam(r, st.bm)) + ' UK ' + (st.est.z ? '~' + fmt(st.z, 2) : pdfM(st.z)), m[0] + iw[0] * 1.8, m[1] + iw[1] * 1.8, {size: 6, font: st.est.z ? 'I' : 'B', color: SH.beam, align: 'center', valign: 'middle', rot: readableRot(B[0] - A[0], B[1] - A[1]), bg: '#fff', pad: 0.3});
     }
   });
   // Umrisse
@@ -221,7 +232,11 @@ function sheetRoomLabels(pg, r, T, k) {
     const a = g.at(Math.max(sp.s0, 0)), b = g.at(Math.min(sp.s1, g.L)), A = T(a), B = T(b), rot = readableRot(B[0] - A[0], B[1] - A[1]);
     const ob = linkedOf(r, o) || o, val = (m, e) => mv(m) != null ? pdfM(mv(m)) : '~' + fmt(e, 2);
     const q = [inw[0], -inw[1]], qo = [out[0], -out[1]], mid = lerp(A, B, .5), tt = t * k;
-    if (o.type === 'dormer') {
+    if (o.type === 'roofwin') {   // Dachfenster: Breite / Länge, Unterkante (0.7)
+      const rg = roofWinGeom(r, o), Q = rg.Q.map(T), c = lerp(lerp(Q[0], Q[1], .5), lerp(Q[2], Q[3], .5), .5);
+      pg.text('DFF ' + val(ob.w, sp.w) + ' / ' + val(ob.h, EST.roofwin[1]), c[0], c[1] - 1.4, {size: 5.5, color: SH.blue, align: 'center', valign: 'middle', rot, font: mv(ob.w) != null ? 'B' : 'I'});
+      pg.text('UK ' + val(ob.sill, rg.z0), c[0], c[1] + 1.6, {size: 5.5, color: SH.blue, align: 'center', valign: 'middle', rot, font: mv(ob.sill) != null ? 'H' : 'I'});
+    } else if (o.type === 'dormer') {
       const dg = dormerGeom(r, o), c = T(add(lerp(a, b, .5), mul(inw, dg.xg * 0.62)));
       pg.text('Gaube ' + val(ob.w, sp.w), c[0], c[1], {size: 6.5, font: 'B', color: '#a0522d', align: 'center', valign: 'middle', rot});
     } else if (!sp.linked || o.type !== 'door') {
@@ -251,15 +266,29 @@ function sheetRoomLabels(pg, r, T, k) {
   }
   // Raumname, Fläche, Wohnfläche, Höhe
   const rf = roomRoof(r), c = T(polyCentroid(pts)), e = rf.est ? '~' : '';
-  const lines = [[(r.nr ? r.nr + ' ' : '') + (r.name || 'Raum'), 9, 'B'], [pdfA(sol.area) + ' m²', 7.5, 'H']];
-  if (rf.sloped) lines.push(['Wfl. ' + e + pdfA(rf.woflv) + ' m² (WoFlV)', 6.5, 'H']);
-  else lines.push(['LH ' + (mv(r.h) != null ? fmt(mv(r.h), 2) : '~' + fmt(roomH(r), 2)) + ' m', 6.5, 'H']);
+  const net = rf.ded && rf.ded.area > 1e-4;   // Einbauten abgezogen (0.7)
+  const lines = [[(r.nr ? r.nr + ' ' : '') + (r.name || 'Raum') + (r.outside ? ' (außen)' : ''), 9, 'B'], [pdfA(net ? rf.area : sol.area) + ' m²' + (net ? ' netto' : ''), 7.5, 'H']];
+  if (rf.sloped || r.outside || net) lines.push(['Wfl. ' + e + pdfA(rf.woflv) + ' m² (WoFlV' + (r.outside ? ', ' + ((r.outF || 0.25) === 0.5 ? '1/2' : '1/4') : '') + ')', 6.5, 'H']);
+  if (!r.outside && !rf.sloped) lines.push(['LH ' + (mv(r.h) != null ? fmt(mv(r.h), 2) : '~' + fmt(roomH(r), 2)) + ' m', 6.5, 'H']);
   const st = typeof roomStatus === 'function' ? roomStatus(r) : null;
-  if (st && (st.level === 'err' || st.level === 'warn')) lines.push(['Raum schließt nicht', 6, 'I']);
+  if (st && (st.level === 'err' || st.level === 'warn')) lines.push(['Raum schließt nicht', 6, 'I', '#c92a2a']);
+  const rph = (P.photos || []).filter(ph => ph.pdf !== false && ph.room === r.id && !ph.sec && !(ph.wall != null && ph.wall < n)).sort((a, b) => a.n - b.n);
+  if (rph.length) lines.push([(rph.length > 1 ? 'Fotos ' : 'Foto ') + rph.map(ph => 'F' + ph.n).join(', '), 6, 'B', PH_COL]);
   const h0 = c[1] - (lines.length - 1) * 1.9;
   const bw = Math.max(...lines.map(l => pdfTextWidth(l[0], l[1], l[2]))) + 3;
   pg.polygon([[c[0] - bw / 2, h0 - 3.4], [c[0] + bw / 2, h0 - 3.4], [c[0] + bw / 2, h0 + (lines.length - 1) * 3.8 + 2], [c[0] - bw / 2, h0 + (lines.length - 1) * 3.8 + 2]], {fill: '#fff', alpha: 0.85});
-  lines.forEach((l, j) => pg.text(l[0], c[0], h0 + j * 3.8, {size: l[1], font: l[2], align: 'center', valign: 'middle', color: j === 3 ? '#c92a2a' : SH.ink}));
+  lines.forEach((l, j) => pg.text(l[0], c[0], h0 + j * 3.8, {size: l[1], font: l[2], align: 'center', valign: 'middle', color: l[3] || SH.ink}));
+  // Fotos an Wänden: Kennung im Wandband, wo keine Öffnung ist (innen stehen die Maße, außen die Fenstermaße)
+  const byWall = new Map();
+  (P.photos || []).filter(ph => ph.pdf !== false && ph.room === r.id && !ph.sec && ph.wall != null && ph.wall < n).sort((a, b) => a.n - b.n)
+    .forEach(ph => { if (!byWall.has(ph.wall)) byWall.set(ph.wall, []); byWall.get(ph.wall).push('F' + ph.n); });
+  byWall.forEach((ids, i) => {
+    const g = wallGeom(r, i), t = wallT(r, i), txt = ids.join(', '), half = (pdfTextWidth(txt, 5.5, 'B') / 2 + 1) / k;
+    const busy = r.openings.filter(o => o.wall === i).map(o => openingSpan(r, o));
+    const sAt = [0.5, 0.25, 0.75, 0.12, 0.88].map(f => f * g.L).find(sv => sv - half > 0.05 && sv + half < g.L - 0.05 && !busy.some(sp => sv + half > sp.s0 - 0.05 && sv - half < sp.s1 + 0.05));
+    const m = T(add(g.at(sAt != null ? sAt : g.L / 2), mul(g.n, sAt != null ? t / 2 : t + 2.2 / k)));
+    pg.text(txt, m[0], m[1], {size: 5.5, font: 'B', color: '#fff', bg: PH_COL, pad: 0.4, align: 'center', valign: 'middle', rot: readableRot(T(g.b)[0] - T(g.a)[0], T(g.b)[1] - T(g.a)[1])});
+  });
 }
 
 /* ---------- Schnitte (wahrer Schnitt aus sectionProfile, wie in der App) ---------- */
@@ -313,7 +342,9 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
   // Titel
   const t1 = s.name + ' · ' + (r.nr ? r.nr + ' ' : '') + (r.name || 'Raum') + (P.floors.length > 1 ? ' (' + (f.name || 'Geschoss') + ')' : '');
   const w1 = pg.text(t1, bx, by + 3, {size: 9, font: 'B', valign: 'middle', color: col});
-  pg.text('von Wand ' + wallName(r, s.wall) + ' bis Wand ' + wallName(r, ln.wallEnd), bx + w1 + 3, by + 3, {size: 7.5, valign: 'middle', color: SH.gray});
+  const sph = secPhotos(s.id).filter(ph => ph.pdf !== false).sort((a, b) => a.n - b.n);
+  const w2 = pg.text('von Wand ' + wallName(r, s.wall) + ' bis Wand ' + wallName(r, ln.wallEnd), bx + w1 + 3, by + 3, {size: 7.5, valign: 'middle', color: SH.gray});
+  if (sph.length) pg.text((sph.length > 1 ? 'Fotos ' : 'Foto ') + sph.map(ph => 'F' + ph.n).join(', '), bx + w1 + w2 + 6, by + 3, {size: 6.5, font: 'B', color: '#fff', bg: PH_COL, pad: 0.5, valign: 'middle'});
   // Beschriftung, die bereits gesetzten ausweicht
   const placed = [];
   const lab = (txt, x, y, o = {}) => {
@@ -429,7 +460,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     } else { const Mm = pt([(sg.t0 + sg.t1) / 2, (sg.z0 + sg.z1) / 2]); lab(txt, Mm[0], Mm[1] - 2.8, {est: aEst}); }
     if (kink) {
       const kz = vals.segs[j].z0;
-      if (Math.abs(lo[1] - kz) < 2e-3) { pg.save().fillColor(col); pg.circle(C[0], C[1], 0.7).doFill(); pg.restore(); lab('Knick ' + vt(kz, mv(kink.z) == null), C[0] - dir * 1.5, C[1] + 2.6, {est: mv(kink.z) == null, align: dir > 0 ? 'right' : 'left', size: 6}); }
+      if (Math.abs(lo[1] - kz) < 2e-3) { const kd = kinkKey(kink) === 'd', ke = kd ? mv(kink.d) == null : mv(kink.z) == null; pg.save().fillColor(col); pg.circle(C[0], C[1], 0.7).doFill(); pg.restore(); lab(kd ? 'Knick ab ' + vt(vals.segs[j].d0, ke) : 'Knick ' + vt(kz, ke), C[0] - dir * 1.5, C[1] + 2.6, {est: ke, align: dir > 0 ? 'right' : 'left', size: 6}); }
     }
     if (vals.dormer && j === 0 && !(E.L.dormer && E.L.dormer.id === o.id) && !(E.R.dormer && E.R.dormer.id === o.id)) {
       const dv = dormerVals(vals.dormer), A = pt([sg.t0, sg.z0]);
@@ -438,7 +469,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
   });
   // Pfetten: Unterkante, Abstand von ihrer Wand, Breite
   pr.beams.forEach(bp => {
-    const st = bp.st, bm = bp.bm, nm = beamName(r, bm), bv = beamVals(bm);
+    const st = bp.st, bm = sheetBeam(r, bp.bm), nm = beamName(r, bm), bv = beamVals(bm);
     const wa = wallAlong(r, st.wall, ln), tOf = d => (d - wa.dS) / wa.k, tc = (bp.ta + bp.tb) / 2;
     dimV(tc, 0, st.z, nm + ' UK ' + vt(st.z, bv.est.z), bv.est.z, 0.3, 1);
     const zl = Math.max(0.15, st.z - 0.22);
@@ -472,7 +503,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
 /* ---------- Flächentabelle ---------- */
 function roomFacts(r) {
   const sol = solveRoom(r), rf = roomRoof(r), maxZ = rf.maxZ != null ? rf.maxZ : rf.top;
-  return {sol, rf, area: sol.area, perim: sol.perim, lh: rf.sloped ? maxZ : roomH(r), lhEst: rf.sloped ? rf.est : mv(r.h) == null,
+  return {sol, rf, area: rf.area, perim: sol.perim, lh: rf.sloped ? maxZ : roomH(r), lhEst: rf.sloped ? rf.est : mv(r.h) == null,
     a2: rf.sloped ? rf.a2 : null, a12: rf.sloped ? rf.a1 - rf.a2 : null, a0: rf.sloped ? rf.area - rf.a1 : null, wfl: rf.woflv, vol: rf.vol, est: rf.est};
 }
 function sheetTable(S, title, sub, cols, rows, foot) {
@@ -525,7 +556,7 @@ function sheetAreaTable(S, floors) {
   if (floors.length > 1) rows.push({cells: ['', 'Summe alle Geschosse', fmt(tot.area, 2), '', '', '', '', '', e(tot.wfl, tot.est), e(tot.vol, tot.est), ''], bold: true, bg: '#efede8'});
   sheetTable(S, 'Flächen', 'Grundflächen, Wohnflächen nach WoFlV, Volumen', cols, rows, [
     'Grundfläche: lichte Fläche aus dem gemessenen Innenumriss. Spalten „ab 2,0 m“ usw.: Grundfläche nach lichter Höhe unter Dachschrägen.',
-    'Wohnfläche nach WoFlV § 4: ab 2 m lichter Höhe voll, 1 bis 2 m zur Hälfte, unter 1 m nicht angerechnet. Ohne Abzüge für Schornsteine, Pfeiler o. Ä.; Balkone, Terrassen nicht erfasst.',
+    'Grundfläche abzüglich Einbauten (Innenwände, Stützen ab 0,1 m² und 1,5 m Höhe, Bodenöffnungen). Wohnfläche nach WoFlV § 4: ab 2 m lichter Höhe voll, 1 bis 2 m zur Hälfte, unter 1 m nicht angerechnet; Außenräume (Balkon, Terrasse) zu einem Viertel bzw. zur Hälfte.',
     'Volumen: Luftraum bis zur Dach- bzw. Deckenfläche (mit Gauben, Pfetten abgezogen). ~ = enthält geschätzte Werte (Neigung, Kniestock oder Höhe noch nicht gemessen).']);
 }
 
@@ -539,12 +570,13 @@ function roomFieldPaths(r) {
   r.diags.forEach(d => out.push(['Diagonale', 'd:' + id + ':' + d.id]));
   r.openings.forEach(o => {
     const nm = openingName(r, o) + ' (Wand ' + wallName(r, o.wall) + ')';
-    (o.type === 'window' ? ['w', 'h', 'sill', 'd'] : o.type === 'dormer' ? ['w', 'd', 'gh', 'ga'] : ['w', 'h', 'd']).forEach(k => out.push([nm, 'o:' + id + ':' + o.id + ':' + k]));
-    if (o.type === 'dormer') (o.kinks || []).forEach(kk => ['z', 'a'].forEach(k => out.push([nm, 'o:' + id + ':' + o.id + ':K' + kk.id + '_' + k])));
+    (o.type === 'window' || o.type === 'roofwin' ? ['w', 'h', 'sill', 'd'] : o.type === 'dormer' ? ['w', 'd', 'gh', 'ga'] : ['w', 'h', 'd']).forEach(k => out.push([nm, 'o:' + id + ':' + o.id + ':' + k]));
+    if (o.type === 'dormer') (o.kinks || []).forEach(kk => [kinkKey(kk), 'a'].forEach(k => out.push([nm, 'o:' + id + ':' + o.id + ':K' + kk.id + '_' + k])));
   });
   // Dach an der Wand (Kniestock, Neigung, Knicke), Pfetten, Lage der Schnitte
-  r.walls.forEach((w, i) => { if (w.roof && w.roof.on) { const nm = 'Dach über Wand ' + wallName(r, i); ['hk', 'a'].forEach(k => out.push([nm, 'rf:' + id + ':' + i + ':' + k])); (w.roof.kinks || []).forEach(kk => ['z', 'a'].forEach(k => out.push([nm, 'rf:' + id + ':' + i + ':K' + kk.id + '_' + k]))); } });
+  r.walls.forEach((w, i) => { if (w.roof && w.roof.on) { const nm = 'Dach über Wand ' + wallName(r, i); ['hk', 'a'].forEach(k => out.push([nm, 'rf:' + id + ':' + i + ':' + k])); (w.roof.kinks || []).forEach(kk => [kinkKey(kk), 'a'].forEach(k => out.push([nm, 'rf:' + id + ':' + i + ':K' + kk.id + '_' + k]))); } });
   (r.beams || []).forEach(bm => ['z', 'x', 'b'].forEach(k => out.push([beamName(r, bm) + ' (Wand ' + wallName(r, bm.wall) + ')', 'b:' + id + ':' + bm.id + ':' + k])));
+  (r.parts || []).forEach(pt => partOrder(pt).concat(pt.kind === 'wall' || pt.kind === 'col' ? ['h'] : []).forEach(k => out.push([partName(r, pt) + ' (Wand ' + wallName(r, pt.wall) + ')', 'e:' + id + ':' + pt.id + ':' + k])));   // Einbauten (0.7)
   r.sections.forEach(s => out.push(['Schnitt ' + s.name, 's:' + id + ':' + s.id + ':d']));
   if (r.dock) out.push(['Nachbarraum', 'k:' + id]);
   return out;
@@ -589,7 +621,7 @@ async function sheetPhotos(S) {
   let pg = null, missing = 0;
   for (let i = 0; i < list.length; i++) {
     const ph = list[i];
-    if (i % perPage === 0) pg = sheetPage(S, 'Fotos', list.length + ' Foto' + (list.length > 1 ? 's' : '') + (list.length > perPage ? ' · F' + list[i].n + '–F' + list[Math.min(i + perPage, list.length) - 1].n : ''));
+    if (i % perPage === 0) pg = sheetPage(S, 'Fotos', list.length + ' Foto' + (list.length > 1 ? 's' : '') + (list.length > perPage ? ' · F' + list[i].n + (i + 1 < list.length ? '–F' + list[Math.min(i + perPage, list.length) - 1].n : '') : ''));
     const x = M + (i % perPage) * (bw + gap), s = Math.min(bw / ph.iw, bh / ph.ih), w = ph.iw * s, h = ph.ih * s, ix = x + (bw - w) / 2, iy = top;
     let bytes = null; try { bytes = await photoJpegForPdf(ph.id); } catch (e) { console.warn(e); }
     if (bytes) { const im = S.doc.addJpeg(bytes); pg.image(im.name, ix, iy, w, h); }
@@ -598,7 +630,9 @@ async function sheetPhotos(S) {
     sheetMarks(pg, ph, {s, ox: ix, oy: iy});
     const r = ph.room && roomById(ph.room), C = pvCalc(ph);
     pg.text('F' + ph.n + (ph.name ? ' · ' + ph.name : ''), ix, iy + h + 4.5, {size: 9.5, font: 'B', valign: 'middle'});
-    const meta = [r ? 'Raum: ' + (r.name || 'Raum') : '', new Date(ph.at).toLocaleDateString('de-DE')].filter(Boolean).join(' · ');
+    const fs = isSecPhoto(ph) && findSection(ph.sec);
+    const where = fs ? 'Schnitt ' + fs.s.name + ' · ' + (fs.r.name || 'Raum') : r ? 'Raum: ' + (r.name || 'Raum') + (photoWallOk(ph) ? ' · Wand ' + wallName(r, ph.wall) : '') : '';
+    const meta = [where, new Date(ph.at).toLocaleDateString('de-DE')].filter(Boolean).join(' · ');
     pg.text(meta, ix + w, iy + h + 4.5, {size: 7.5, color: SH.gray, align: 'right', valign: 'middle'});
     const ms = (ph.marks || []).filter(m => m.t === 'line').map(m => { const v = C.val[m.id] || {}; return markName(ph, m) + ': ' + (v.st === 'meas' ? pdfM(v.v) + ' m (gemessen)' : v.st === 'calc' ? '~' + fmt(v.v, 2) + ' m (' + (v.via === 'rect' ? 'entzerrt' : 'Maßstab') + ')' : 'ohne Wert'); });
     if (ms.length) pg.wrap(ms.join(' · '), w, 7).slice(0, 2).forEach((l, j) => pg.text(l, ix, iy + h + 9 + j * 3.4, {size: 7, valign: 'middle'}));
