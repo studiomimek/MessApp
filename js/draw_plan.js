@@ -13,6 +13,7 @@ function drawPlan() {
   const sel = roomById(UI.room);
   planRooms().filter(r => r !== sel).forEach(r => drawRoom(r, false));
   if (sel && !sel.hidden && sel.floor === UI.floor) drawRoom(sel, true);
+  drawPhotosPlan();   // [Fotos]
   drawNotes();
   drawToolOverlay();
 }
@@ -32,13 +33,13 @@ function drawNotes() {
   floorNotes().forEach(nt => {
     if (nt.type === 'text') {
       const q = w2s(nt.p), hot = nt.id === (TOOLSTATE && TOOLSTATE.hot), sel = nt.id === UI.note;
-      if (sel) { ctx.font = '600 ' + (nt.size || 15) + 'px -apple-system, Segoe UI, sans-serif'; const ls = String(nt.text || '').split('\n'), w = Math.max(...ls.map(l => ctx.measureText(l).width)); ctx.fillStyle = 'rgba(28,111,209,.12)'; ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1.5; roundRect(q[0] - 5, q[1] - 5, w + 10, ls.length * ((nt.size || 15) + 4) + 8, 6); ctx.fill(); ctx.stroke(); }
+      if (sel || UI.notesSel.includes(nt.id)) { ctx.font = '600 ' + (nt.size || 15) + 'px -apple-system, Segoe UI, sans-serif'; const ls = String(nt.text || '').split('\n'), w = Math.max(...ls.map(l => ctx.measureText(l).width)); ctx.fillStyle = 'rgba(28,111,209,.12)'; ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1.5; roundRect(q[0] - 5, q[1] - 5, w + 10, ls.length * ((nt.size || 15) + 4) + 8, 6); ctx.fill(); ctx.stroke(); }
       ctx.font = '600 ' + (nt.size || 15) + 'px -apple-system, Segoe UI, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       String(nt.text || '').split('\n').forEach((ln, k) => { ctx.fillStyle = hot ? '#e03131' : '#2b4c7e'; ctx.fillText(ln, q[0], q[1] + k * ((nt.size || 15) + 4)); });
       return;
     }
     if (!nt.pts || nt.pts.length < 2) return;
-    if (nt.id === UI.note) { ctx.beginPath(); poly(nt.pts.map(w2s), false); ctx.strokeStyle = 'rgba(28,111,209,.3)'; ctx.lineWidth = 10; ctx.stroke(); }
+    if (nt.id === UI.note || UI.notesSel.includes(nt.id)) { ctx.beginPath(); poly(nt.pts.map(w2s), false); ctx.strokeStyle = 'rgba(28,111,209,.3)'; ctx.lineWidth = 10; ctx.stroke(); }
     ctx.beginPath(); poly(nt.pts.map(w2s), false);
     ctx.strokeStyle = nt.id === (TOOLSTATE && TOOLSTATE.hot) ? '#e03131' : (nt.color || '#2b4c7e'); ctx.lineWidth = 2.2; ctx.stroke();
   });
@@ -61,18 +62,42 @@ function drawHeightLines(r) {
 // Pfetten im Grundriss: Kanten der Unterseite strichpunktiert (Bauteil über der Schnittebene)
 function drawBeamsPlan(r) {
   const rf = roomRoof(r); if (!rf.strips.length) return;
-  ctx.save(); ctx.lineWidth = 1.4; ctx.setLineDash([12, 4, 2, 4]); ctx.strokeStyle = '#8d6e63';
-  const done = new Set();
-  beamSides(rf).forEach(bs => {
-    const A = w2s(bs.bottom[0]), B = w2s(bs.bottom[1]);
-    ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
-    if (done.has(bs.st) || dist(A, B) < 80) return; done.add(bs.st);
-    const m = lerp(A, B, .5), n = norm([B[1] - A[1], A[0] - B[0]]), e = bs.st.est.z ? '≈' : '';
-    ctx.setLineDash([]);
-    label(beamName(bs.st.s, bs.st.bm) + ' UK ' + e + fmt(bs.st.z, 2), m[0] + n[0] * 10, m[1] + n[1] * 10, {size: 10, weight: 600, color: '#8d6e63', bg: 'rgba(255,253,249,.92)', rot: readableRot(B[0] - A[0], B[1] - A[1])});
-    ctx.setLineDash([12, 4, 2, 4]);
+  ctx.save();
+  rf.strips.forEach(st => {
+    const sel = UI.sel && UI.sel.kind === 'beam' && UI.sel.id === st.bm.id && r.id === UI.room;
+    const col = sel ? '#e8590c' : '#8d6e63';
+    ctx.lineWidth = sel ? 2.2 : 1.4; ctx.setLineDash([12, 4, 2, 4]); ctx.strokeStyle = col;
+    let best = null;
+    [st.d0, st.d1].forEach((dd, k) => {
+      const L = stripLine(rf.base, st.inw, st.c + dd);
+      segInside(L.a, L.b, rf.base).forEach(([a, b]) => {
+        const A = w2s(a), B = w2s(b); ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+        if (k === 1 && (!best || dist(A, B) > dist(best[0], best[1]))) best = [A, B];
+      });
+    });
+    if (sel) {   // Streifen leicht füllen
+      const pc = okPoly(clipHalf(clipHalf(rf.base, -st.inw[0], -st.inw[1], st.c + st.d0), st.inw[0], st.inw[1], -st.c - st.d1));
+      if (pc) { ctx.setLineDash([]); ctx.beginPath(); poly(pc.map(w2s)); ctx.fillStyle = 'rgba(232,89,12,.12)'; ctx.fill(); }
+    }
+    if (best && dist(best[0], best[1]) > 70) {
+      const [A, B] = best, m = lerp(A, B, .5), n = norm([B[1] - A[1], A[0] - B[0]]), toIn = dot(n, sv2(st.inw)) > 0 ? 1 : -1;
+      ctx.setLineDash([]);
+      label(beamName(r, st.bm) + ' UK ' + (st.est.z ? '≈' : '') + fmt(st.z, 2), m[0] + n[0] * 10 * toIn, m[1] + n[1] * 10 * toIn, {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(B[0] - A[0], B[1] - A[1])});
+    }
   });
   ctx.restore();
+}
+// Teile der Strecke a–b innerhalb des Polygons
+function segInside(a, b, poly) {
+  const d = sub(b, a), ts = [0, 1];
+  poly.forEach((p, k) => {
+    const q = poly[(k + 1) % poly.length], e = sub(q, p), c = cross(d, e); if (Math.abs(c) < 1e-14) return;
+    const t = cross(sub(p, a), e) / c, u = cross(sub(p, a), d) / c; if (t > 1e-9 && t < 1 - 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
+  });
+  ts.sort((x, y) => x - y);
+  const out = [];
+  for (let k = 0; k < ts.length - 1; k++) { const p = add(a, mul(d, ts[k])), q = add(a, mul(d, ts[k + 1])); if (dist(p, q) > 1e-6 && pointInPoly(lerp(p, q, .5), poly)) out.push([p, q]); }
+  return out;
 }
 function wallLabelText(r, sol, i) {
   const m = r.walls[i].len, v = mv(m);
@@ -252,9 +277,23 @@ function drawSectionLine(r, s, selected) {
 }
 const sectionIndex = s => { let k = 0; for (const r of P.rooms) for (const x of r.sections) { if (x === s) return k; k++; } return k; };
 function drawToolOverlay() {
-  if (typeof G !== 'undefined' && G && (G.kind === 'dragWall' || G.kind === 'dragVertex') && G.lbl) { const q = w2s(G.lbl.p); label(G.lbl.t, q[0], q[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'}); }
+  const g = typeof G !== 'undefined' ? G : null;
+  if (UI.view === 'plan') drawSelExtras();
+  if (g && /^(dragWall|dragVertex|dragBeam|rotRoom|rotSection)$/.test(g.kind) && g.lbl) { const q = w2s(g.lbl.p); label(g.lbl.t, q[0], q[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'}); }
+  if (g && ghostMark && UI.view === 'plan') { const q = w2s(ghostMark); ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 7); ctx.strokeStyle = '#c2255c'; ctx.lineWidth = 2.5; ctx.stroke(); }
+  // per Rechteck gewählte Notizen
+  if (UI.tool === 'note' && UI.noteMode === 'box' && UI.notesSel.length) {
+    const bb = notesSelBox();
+    if (bb) { ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1.5; ctx.strokeRect(bb[0] - 8, bb[1] - 8, bb[2] - bb[0] + 16, bb[3] - bb[1] + 16); ctx.restore(); }
+  }
   const T = TOOLSTATE; if (!T) return;
   ctx.save();
+  if (T.kind === 'nbox') {
+    const a = w2s(T.a), b = w2s(T.b);
+    ctx.setLineDash([5, 4]); ctx.fillStyle = 'rgba(28,111,209,.08)'; ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 1.5;
+    ctx.fillRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    ctx.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])); ctx.setLineDash([]);
+  }
   if (T.kind === 'stroke' && T.pts.length > 1) {
     ctx.beginPath(); poly(T.pts.map(w2s), false); ctx.strokeStyle = '#1c6fd1'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke();
   }
@@ -279,6 +318,22 @@ function drawToolOverlay() {
   if (T.kind === 'diag' && T.a != null) {
     const r = roomById(T.room); if (r) { const p = w2s(solveRoom(r).pts[T.a]); ctx.beginPath(); ctx.arc(p[0], p[1], 12, 0, 7); ctx.strokeStyle = '#e8590c'; ctx.lineWidth = 3; ctx.stroke(); }
   }
+  ctx.restore();
+}
+
+// gewählter Raum (zum Verschieben/Drehen) und Drehgriffe
+function drawSelExtras() {
+  const r = roomById(UI.room);
+  if (r && UI.sel && UI.sel.kind === 'room' && !r.hidden && r.floor === UI.floor) {
+    ctx.save(); ctx.beginPath(); poly(solveRoom(r).pts.map(w2s)); ctx.setLineDash([8, 5]); ctx.strokeStyle = '#e8590c'; ctx.lineWidth = 2; ctx.stroke(); ctx.restore();
+  }
+  const h = rotHandle(); if (!h) return;
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(h.c[0], h.c[1]); ctx.lineTo(h.p[0], h.p[1]); ctx.strokeStyle = 'rgba(232,89,12,.5)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(h.p[0], h.p[1], 14, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#e8590c'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(h.p[0], h.p[1], 7, -2.6, 1.9); ctx.strokeStyle = '#e8590c'; ctx.lineWidth = 1.8; ctx.stroke();
+  const ex = h.p[0] + 7 * Math.cos(1.9), ey = h.p[1] + 7 * Math.sin(1.9);
+  ctx.beginPath(); ctx.moveTo(ex - 4, ey - 1); ctx.lineTo(ex, ey); ctx.lineTo(ex + 1, ey - 4); ctx.stroke();
   ctx.restore();
 }
 

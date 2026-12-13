@@ -1,0 +1,30 @@
+/* MessApp – Gestaltung für Fotos, Foto-Ansicht und Aufmaßblatt (PDF) */
+
+/* Foto-Ansicht: liegt über der Zeichenfläche */
+#pv { position: absolute; inset: 0; display: none; background: #2a2a2d; }
+#stage.pv #pv { display: block; }
+#stage.pv #bFit, #stage.pv #actbar, #stage.pv #hint { display: none !important; }
+#pvc { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+#pvhint { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 20px); font-size: 13px; color: #fff; background: rgba(0,0,0,.55); padding: 6px 10px; border-radius: 9px; pointer-events: none; display: none; }
+#pvhint.on { display: block; }
+#stage.pv #target.on ~ #pv #pvhint, #stage.pv #target.on + #pvhint { top: 58px; }
+#pvbar { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); display: none; gap: 8px; align-items: center; }
+#pvbar.on { display: flex; }
+#pvbar button { height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); white-space: nowrap; }
+#pvbar button.dng { color: var(--err); }
+#pvbar .sw { display: flex; gap: 6px; background: #fff; padding: 6px; border-radius: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+#pvbar .sw button { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid #ced4da; box-shadow: none; }
+#pvbar .sw button.on { border: 3px solid #1c6fd1; }
+
+/* Seitenleiste */
+.pvm { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 10px 0 2px; font-size: 13px; font-weight: 600; padding: 4px 6px; border-radius: 8px; }
+.pvm.sel { background: var(--sel-bg); color: var(--sel); }
+.pvm .x { border: 0; background: #f1f0ed; border-radius: 12px; width: 28px; height: 28px; padding: 0; }
+.pvdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: 0; }
+.phthumb { border-radius: 9px; overflow: hidden; background: #f1f3f5; min-height: 90px; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; cursor: pointer; color: var(--muted); font-size: 13px; }
+.phthumb img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; }
+select.txt { -webkit-appearance: menulist; }
+
+/* Aufmaßblatt */
+.pdfopt .seg button.on { background: var(--sel-bg); color: var(--sel); }
+.pdfopt .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }

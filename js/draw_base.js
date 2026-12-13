@@ -13,8 +13,10 @@ const CAM = {yaw: -2.2, pitch: 0.55, dist: 14, t: [0, 0, 1.2], init: false};
 let TOOLSTATE = null;                            // laufende Werkzeug-Aktion
 let secTargets = [], secHandles = [];                             // Tipp-Ziele in der Schnittansicht
 
-const w2s = p => [V.ox + p[0] * V.s, V.oy - p[1] * V.s];
-const s2w = q => [(q[0] - V.ox) / V.s, (V.oy - q[1]) / V.s];
+// Ansicht der Leinwand: Grundriss V oder im Schnitt dessen Ansicht (x = Lage im Schnitt, y = Höhe)
+const curT = () => (UI.view.startsWith('sec:') && SV[UI.view.slice(4)]) || V;
+const w2s = p => { const T = curT(); return [T.ox + p[0] * T.s, T.oy - p[1] * T.s]; };
+const s2w = q => { const T = curT(); return [(q[0] - T.ox) / T.s, (T.oy - q[1]) / T.s]; };
 const sv2 = (n, v) => [n[0], -n[1]];             // Weltvektor → Bildschirmvektor
 
 function resize() {
@@ -26,6 +28,7 @@ function resize() {
 }
 function draw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); } }
 function drawNow() {
+  if (pvOpen()) { pvDrawNow(); return; }   // [Fotos] Foto-Ansicht liegt über der Zeichenfläche
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, CW, CH);
   ctx.fillStyle = '#f6f5f2'; ctx.fillRect(0, 0, CW, CH);
@@ -36,12 +39,14 @@ function drawNow() {
 }
 const visRooms = () => P.rooms.filter(r => !r.hidden);                          // 3D: alle Geschosse
 const planRooms = () => P.rooms.filter(r => !r.hidden && r.floor === UI.floor);  // Grundriss: nur das bearbeitete Geschoss
-const floorNotes = () => P.notes.filter(nt => (nt.floor || P.floors[0].id) === UI.floor);
+// Notizen der aktuellen Ansicht: im Grundriss die des Geschosses, im Schnitt die des Schnitts (Koordinaten im Schnitt)
+const floorNotes = () => UI.view.startsWith('sec:') ? P.notes.filter(nt => nt.sec === UI.view.slice(4)) : P.notes.filter(nt => !nt.sec && (nt.floor || P.floors[0].id) === UI.floor);
 function fitPlan() {
   const pts = [];
   const rs = planRooms().length ? planRooms() : P.rooms.filter(r => r.floor === UI.floor);
   rs.forEach(r => solveRoom(r).pts.forEach(p => pts.push(p)));
   floorNotes().forEach(nt => (nt.pts || [nt.p]).forEach(p => pts.push(p)));
+  if (UI.view === 'plan') floorPhotos().forEach(ph => photoCorners(ph).forEach(p => pts.push(p)));   // [Fotos]
   if (!pts.length && UI.overlay) P.rooms.filter(r => r.floor === UI.overlay).forEach(r => solveRoom(r).pts.forEach(p => pts.push(p)));
   if (!pts.length) { V.s = 60; V.ox = CW * 0.3; V.oy = CH * 0.7; return; }
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);

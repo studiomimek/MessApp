@@ -10,7 +10,8 @@ const UI = {
   view: 'plan',               // 'plan' | 'sec:<id>' | '3d'
   tool: 'select',
   room: null,                 // gewählter Raum (id)
-  sel: null,                  // {kind:'wall'|'corner'|'opening'|'diag'|'section', i|id}
+  sel: null,                  // Grundriss: {kind:'wall'|'corner'|'opening'|'diag'|'section'|'beam'|'room', i|id}
+  ssel: null,                 // Schnitt: {kind:'roof', wall} | {kind:'dormer'|'beam'|'opening', id} | {kind:'top'}
   active: null,               // Ziel für den nächsten Messwert (Feldpfad)
   editing: null,              // Feldpfad mit offener Handeingabe
   chip: null,                 // gewählter Wert aus der Ablage
@@ -20,6 +21,7 @@ const UI = {
   overlay: null,               // halbtransparent eingeblendetes Geschoss (id)
   noteMode: 'pen',
   note: null,                  // gewählte Notiz (id)
+  notesSel: [],                // per Rechteck gewählte Notizen (ids)
 };
 const LS_KEY = 'messapp.project.v1', LS_BAK = 'messapp.backup.';
 let hist = [], hi = -1, saveT = null, lastBackup = 0;
@@ -63,7 +65,7 @@ function migrateDormers() {
   P.rooms.forEach(r => r.sections.forEach(s => {
     const ln = sectionLine(r, s);
     ['L', 'R'].forEach(k => {
-      const sd = s[k]; if (!sd.g) return;
+      const sd = s[k]; if (!sd || !sd.g) return;
       const o = sectionDormer(r, s, ln, k); if (!o) return;
       if (!o.gh && sd.gh) o.gh = sd.gh;
       if (!o.ga && sd.ga) o.ga = sd.ga;
@@ -71,16 +73,39 @@ function migrateDormers() {
     });
   }));
 }
+// Version 0.5: Dachwerte der Schnitte gehen an ihre Wände, Decke an den Raum, Pfetten an den Raum (mit Wand)
+function migrateV5() {
+  P.rooms.forEach(r => {
+    r.beams = r.beams || [];
+    r.sections.forEach(s => {
+      if (!s.L && !s.R && s.top === undefined && !s.beams) return;
+      const ln = sectionLine(r, s);
+      [['L', s.wall], ['R', ln ? ln.wallEnd : null]].forEach(([k, w]) => {
+        const sd = s[k]; if (!sd || w == null || !r.walls[w]) return;
+        const score = x => x ? (mv(x.hk) != null) + (mv(x.a) != null) + (x.on ? 0.5 : 0) : -1;
+        const cand = {on: !!sd.on, hk: sd.hk || null, a: sd.a || null, kinks: []};
+        if (sd.hkE != null) cand.hkE = sd.hkE; if (sd.aE != null) cand.aE = sd.aE;
+        if (score(cand) > score(r.walls[w].roof)) r.walls[w].roof = cand;
+      });
+      if (mv(s.top) != null) r.h = s.top;
+      if (s.topE != null && r.hE == null) r.hE = s.topE;
+      (s.beams || []).forEach(bm => r.beams.push({id: bm.id, wall: bm.side === 'R' && ln ? ln.wallEnd : s.wall, kind: 'Pfette', x: bm.x || null, b: bm.b || null, z: bm.z || null, xE: bm.xE, bE: bm.bE, zE: bm.zE}));
+      delete s.L; delete s.R; delete s.top; delete s.topE; delete s.beams;
+    });
+  });
+  P.version = FORMAT_VERSION;
+}
 function setProject(p, keepHist) {
   P = p;
   solveCache.clear();
   try { migrateDormers(); } catch (e) { console.warn(e); }
+  try { migrateV5(); } catch (e) { console.warn(e); }
   UI.room = P.rooms.length ? P.rooms[P.rooms.length - 1].id : null;
   const fr = roomById(UI.room);
   UI.floor = (P.ui && P.floors.some(f => f.id === P.ui.floor) && P.ui.floor) || (fr ? fr.floor : P.floors[0].id);
   UI.overlay = P.ui && P.floors.some(f => f.id === P.ui.overlay) ? P.ui.overlay : null;
   if (fr && fr.floor !== UI.floor) { const x = P.rooms.filter(q => q.floor === UI.floor); UI.room = x.length ? x[x.length - 1].id : null; }
-  UI.sel = null; UI.active = null; UI.view = 'plan'; UI.editing = null;
+  UI.sel = null; UI.ssel = null; UI.notesSel = []; UI.active = null; UI.view = 'plan'; UI.editing = null;
   if (!keepHist) { hist = [JSON.stringify(P)]; hi = 0; }
   solveCache.clear();
   saveLocal(); updateUndo();
@@ -99,7 +124,13 @@ function validateSel() {
     if (s.kind === 'opening' && !r.openings.find(o => o.id === s.id)) UI.sel = null;
     if (s.kind === 'diag' && !r.diags.find(o => o.id === s.id)) UI.sel = null;
     if (s.kind === 'section' && !r.sections.find(o => o.id === s.id)) UI.sel = null;
+    if (s.kind === 'beam' && !(r.beams || []).find(o => o.id === s.id)) UI.sel = null;
   }
+  if (UI.ssel) {
+    const f = UI.view.startsWith('sec:') && findSection(UI.view.slice(4)), q = UI.ssel, rr = f && f.r;
+    if (!rr || (q.kind === 'roof' && !(q.wall < rr.walls.length)) || ((q.kind === 'dormer' || q.kind === 'opening') && !rr.openings.find(o => o.id === q.id)) || (q.kind === 'beam' && !(rr.beams || []).find(o => o.id === q.id))) UI.ssel = null;
+  }
+  if (UI.notesSel.length) { const ids = new Set(floorNotes().map(n => n.id)); UI.notesSel = UI.notesSel.filter(id => ids.has(id)); }
   if (UI.active && !field(UI.active)) UI.active = null;
   if (UI.view.startsWith('sec:') && !findSection(UI.view.slice(4))) UI.view = 'plan';
 }

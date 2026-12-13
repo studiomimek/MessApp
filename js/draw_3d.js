@@ -30,13 +30,8 @@ function proj3(B, p) {
   const foc = Math.min(CW, CH) * 1.1;
   return [CW / 2 + xc / zc * foc, CH / 2 - yc / zc * foc, zc];
 }
-function roomMaxH(r) {
-  if (!r.sections.length) return roomH(r);
-  let h = mv(r.h) != null ? mv(r.h) : 0;
-  r.sections.forEach(s => { const ln = sectionLine(r, s); if (ln) h = Math.max(h, sectionProfile(r, s, ln.W).maxZ); });
-  return h || roomH(r);
-}
-// Raumhülle räumlich: Wände bis unter die Decke, Decke als untere Hülle aller Schrägen (verschneiden sich dadurch)
+function roomMaxH(r) { const rf = roomRoof(r); return rf.sloped ? rf.maxZ : (isFinite(rf.top) ? rf.top : roomH(r)); }
+// Raumhülle räumlich: Wände bis unter die Decke, Decke aus dem Raummodell (Schrägen verschneiden sich, Gauben, Pfetten)
 function drawRoof3D(r, line3) {
   const rf = roomRoof(r), n = rf.base.length;
   if (rf.est) ctx.setLineDash([5, 4]);
@@ -47,26 +42,16 @@ function drawRoof3D(r, line3) {
     if (line3(Q, true)) { ctx.fillStyle = 'rgba(155,149,138,.06)'; ctx.fill(); ctx.strokeStyle = 'rgba(120,114,104,.4)'; ctx.lineWidth = 1; ctx.stroke(); }
   }
   rf.faces.forEach(f => {
-    const Q = f.poly.map(p => [p[0], p[1], f.z(p)]);
-    if (line3(Q, true)) { ctx.fillStyle = f.pl && f.pl.beam ? 'rgba(176,137,104,.35)' : f.pl ? 'rgba(155,149,138,.16)' : 'rgba(155,149,138,.09)'; ctx.fill(); ctx.strokeStyle = f.pl && f.pl.beam ? '#8d6e63' : 'rgba(110,104,94,.65)'; ctx.lineWidth = 1; ctx.stroke(); }
+    const Q = f.poly.map(p => [p[0], p[1], f.z(p)]), beam = f.pl && f.pl.beam, dorm = f.piece && f.piece.zone && !beam;
+    if (line3(Q, true)) {
+      ctx.fillStyle = beam ? 'rgba(176,137,104,.35)' : dorm ? 'rgba(160,82,45,.16)' : f.pl ? 'rgba(155,149,138,.16)' : 'rgba(155,149,138,.09)'; ctx.fill();
+      ctx.strokeStyle = beam ? '#8d6e63' : dorm ? 'rgba(160,82,45,.6)' : 'rgba(110,104,94,.65)'; ctx.lineWidth = 1; ctx.stroke();
+    }
   });
-  beamSides(rf).forEach(bs => { if (line3(bs.poly, true)) { ctx.fillStyle = 'rgba(176,137,104,.28)'; ctx.fill(); ctx.strokeStyle = '#8d6e63'; ctx.lineWidth = 1.2; ctx.stroke(); } });
+  stepFaces(rf, rf.pieces, true).forEach(sf => {
+    if (line3(sf.poly, true)) { ctx.fillStyle = sf.kind === 'beam' ? 'rgba(176,137,104,.28)' : 'rgba(160,82,45,.22)'; ctx.fill(); ctx.strokeStyle = sf.kind === 'beam' ? '#8d6e63' : DORMER_COL; ctx.lineWidth = 1.2; ctx.stroke(); }
+  });
   ctx.setLineDash([]);
-}
-// Gaube räumlich: Gaubenwand, Seitenwände (Dreiecke bis zur Schräge) und Gaubendecke
-function drawDormer3D(r, o, line3) {
-  const dg = dormerGeom(r, o), g = dg.sp.g, inw = mul(g.n, -1);
-  const P3 = (s, x, z) => { const q = add(g.at(s), mul(inw, x)); return [q[0], q[1], z]; };
-  const s0 = dg.sp.s0, s1 = dg.sp.s1;
-  const faces = [
-    [P3(s0, 0, 0), P3(s1, 0, 0), P3(s1, 0, dg.gh), P3(s0, 0, dg.gh)],                       // Gaubenwand innen
-    [P3(s0, 0, Math.min(dg.hk, dg.gh)), P3(s0, 0, dg.gh), P3(s0, dg.xg, dg.zg)],             // Seitenwand links
-    [P3(s1, 0, Math.min(dg.hk, dg.gh)), P3(s1, 0, dg.gh), P3(s1, dg.xg, dg.zg)],             // Seitenwand rechts
-    [P3(s0, 0, dg.gh), P3(s1, 0, dg.gh), P3(s1, dg.xg, dg.zg), P3(s0, dg.xg, dg.zg)],       // Gaubendecke
-  ];
-  faces.forEach((f, k) => { if (line3(f, true)) { ctx.fillStyle = k === 0 ? 'rgba(160,82,45,.10)' : 'rgba(160,82,45,.22)'; ctx.fill(); ctx.strokeStyle = DORMER_COL; ctx.lineWidth = 1.6; ctx.stroke(); } });
-  // Anschluss an die Dachschräge
-  if (line3([P3(s0, 0, dg.hk), P3(s1, 0, dg.hk)], false)) { ctx.setLineDash([4, 4]); ctx.strokeStyle = '#b08968'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
 }
 function draw3D() {
   if (!CAM.init) fit3D();
@@ -92,7 +77,7 @@ function draw3D() {
     if (line3(F, true)) { ctx.fillStyle = r.id === UI.room ? 'rgba(255,248,235,.9)' : 'rgba(250,248,244,.8)'; ctx.fill(); ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 2; ctx.stroke(); }
     drawRoof3D(r, line3);
     r.openings.forEach(o => {
-      if (o.type === 'dormer') { drawDormer3D(r, o, line3); return; }
+      if (o.type === 'dormer') return;   // Gauben stecken im Raummodell
       const sp = openingSpan(r, o), g = sp.g;
       const a = g.at(sp.s0), b = g.at(sp.s1), z0 = o.type === 'window' ? (mv(o.sill) != null ? mv(o.sill) : EST.window[2]) : 0;
       const h = mv(o.h) != null ? mv(o.h) : EST[o.type][1];
@@ -103,7 +88,7 @@ function draw3D() {
     });
     r.sections.forEach(s => {
       const ln = sectionLine(r, s); if (!ln) return;
-      const pr = sectionProfile(r, s, ln.W), col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length];
+      const pr = sectionProfile(r, s), col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length];
       const Q = pr.pts.map(p => { const q = add(ln.S, mul(ln.u, p[0])); return [q[0], q[1], p[1]]; });
       if (line3(Q, true)) { ctx.fillStyle = hexA(col, 0.08); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke(); }
     });

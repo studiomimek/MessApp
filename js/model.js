@@ -6,7 +6,7 @@
    3  Datenmodell
    ========================================================= */
 const DEFAULTS = {decimals: 3, wallT: 0.24, roomH: 2.50, sound: true, autoConnect: true, keepAwake: true, measRef: 'back', snap: true, snapGhost: true, heightLines: true};
-const EST = {door: [0.885, 2.01, 0], window: [1.01, 1.26, 0.88], dormer: [1.6, 1.4, 0], hk: 1.0, slope: 45, gh: 2.1, ga: 0, beamB: 0.24};
+const EST = {door: [0.885, 2.01, 0], window: [1.01, 1.26, 0.88], dormer: [1.6, 1.4, 0], hk: 1.0, slope: 45, gh: 2.1, ga: 0, beamB: 0.24, beamH: 0.2};
 const TYPES = {door: 'Tür', window: 'Fenster', dormer: 'Gaube'};
 const SEC_COLORS = ['#7b3fe4', '#e0312b', '#0b8f5a', '#e08a00', '#1f6fd1', '#c2255c'];
 const DORMER_COL = '#a0522d';   // Gauben: eigene Farbe (nicht wie ein Schnitt)
@@ -22,13 +22,17 @@ function migrate(p) {
   p.settings = Object.assign({}, DEFAULTS, p.settings || {});
   p.floors = p.floors && p.floors.length ? p.floors : [{id: uid(), name: 'DG', elev: 0}];
   p.rooms = p.rooms || []; p.inbox = p.inbox || []; p.notes = p.notes || [];
-  p.rooms.forEach(r => { r.diags = r.diags || []; r.openings = r.openings || []; r.sections = r.sections || []; r.sections.forEach(s => { s.beams = s.beams || []; }); });
+  p.rooms.forEach(r => {
+    r.diags = r.diags || []; r.openings = r.openings || []; r.sections = r.sections || []; r.beams = r.beams || [];
+    r.walls.forEach(w => { if (w.roof) w.roof.kinks = w.roof.kinks || []; });
+    r.openings.forEach(o => { if (o.type === 'dormer') o.kinks = o.kinks || []; });
+  });
   return p;
 }
 function newRoom(sketch) {
   const n = sketch.length;
   const r = {id: uid(), name: 'Raum ' + (P.rooms.length + 1), nr: '', use: '', floor: (typeof UI !== 'undefined' && UI.floor) || P.floors[0].id, h: null,
-    sketch, walls: [], corners: [], diags: [], openings: [], sections: []};
+    sketch, walls: [], corners: [], diags: [], openings: [], sections: [], beams: []};
   for (let i = 0; i < n; i++) { r.walls.push({len: null, t: null}); r.corners.push({mode: 'auto', ang: null}); }
   return r;
 }

@@ -161,3 +161,18 @@ input { -webkit-user-select: text; user-select: text; }
 .areas .arow.sum .k { color: inherit; }
 .areas .hl { display: inline-block; width: 16px; border-top: 2px dashed; }
 .areas .hl.h2 { color: #2b8a3e; } .areas .hl.h1 { color: #e8590c; } .areas .hl.h0 { color: #adb5bd; }
+
+/* Schnell-Eingabe am Maß (0.5) */
+#qe { position: absolute; display: none; width: 270px; background: #fff; border: 1px solid var(--accent); border-radius: 12px; box-shadow: 0 6px 22px rgba(0,0,0,.18); padding: 10px; z-index: 5; }
+#qe.on { display: block; }
+#qe .qh { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+#qe .qr { display: flex; align-items: center; gap: 6px; }
+#qe .qr input { flex: 1; min-width: 0; height: 40px; border: 1px solid var(--sel); border-radius: 8px; padding: 0 8px; text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+#qe .qr .u { color: var(--muted); width: 14px; }
+#qe .qn { font-size: 12px; color: #9a3d07; background: var(--accent-bg); border-radius: 8px; padding: 6px 8px; margin-top: 8px; }
+#qe .qb { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { border-bottom: 1px solid var(--line); }
+.list .it.pick { cursor: pointer; }
+.list .it .m.warn { color: var(--err); }
+#actbar button { white-space: nowrap; }

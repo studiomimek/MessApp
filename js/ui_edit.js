@@ -9,12 +9,23 @@ function addRoom(sketch) {
   commit(); setTool('select'); renderAll();
   toast('Raum mit ' + sketch.length + ' Wänden angelegt. Jetzt Wand ' + wallName(r, 0) + ' messen.');
 }
+// Raum um seinen Schwerpunkt drehen (angedockte Räume drehen mit ihrem Nachbarn)
+function rotateRoom(r, deg) {
+  if (r.dock) { toast('Angedockter Raum: er dreht sich mit dem Nachbarraum'); return; }
+  rebaseSketch(r);
+  const c = polyCentroid(r.sketch);
+  r.sketch = r.sketch.map(q => { const v = add(c, rot(sub(q, c), deg * DEG)); return [Math.round(v[0] * 1e4) / 1e4, Math.round(v[1] * 1e4) / 1e4]; });
+  solveCache.delete(r.id); P.rooms.filter(x => x.dock).forEach(x => solveCache.delete(x.id));
+  commit(); renderAll(); toast(r.name + ' um ' + fmt(deg, Number.isInteger(deg) ? 0 : 1) + '° gedreht');
+}
 function rebaseSketch(r) { r.sketch = solveRoom(r).pts.map(p => [p[0], p[1]]); solveCache.delete(r.id); }
 function splitWall(r, i) {
   rebaseSketch(r);
   const n = r.sketch.length, a = r.sketch[i], b = r.sketch[(i + 1) % n];
   r.sketch.splice(i + 1, 0, lerp(a, b, 0.5));
-  r.walls.splice(i, 1, {len: null, t: r.walls[i].t}, {len: null, t: r.walls[i].t});
+  const rf0 = r.walls[i].roof, cp = () => rf0 ? JSON.parse(JSON.stringify(rf0)) : undefined;
+  r.walls.splice(i, 1, {len: null, t: r.walls[i].t, roof: cp()}, {len: null, t: r.walls[i].t, roof: cp()});
+  if (rf0) r.walls[i + 1].roof.kinks.forEach(k => { k.id = uid(); });
   r.corners.splice(i + 1, 0, {mode: 'auto', ang: null});
   shiftRefs(r, i, +1);
   commit(); UI.sel = {kind: 'corner', i: i + 1}; renderAll();
@@ -25,12 +36,13 @@ function deleteCorner(r, i) {
   rebaseSketch(r);
   r.sketch.splice(i, 1);
   const prev = (i - 1 + n) % n;
-  r.walls[prev] = {len: null, t: r.walls[prev].t};
+  r.walls[prev] = {len: null, t: r.walls[prev].t, roof: r.walls[prev].roof};
   r.walls.splice(i, 1);
   r.corners.splice(i, 1);
   r.diags = r.diags.filter(d => d.a !== i && d.b !== i).map(d => ({...d, a: d.a > i ? d.a - 1 : d.a, b: d.b > i ? d.b - 1 : d.b}));
   r.openings.forEach(o => { if (o.wall === i) o.wall = (i - 1 + n) % n; if (o.wall > i) o.wall--; if (o.wall >= n - 1) o.wall = 0; });
   r.sections.forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
+  (r.beams || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
   const fixW = w => { if (w === i) w = (i - 1 + n) % n; if (w > i) w--; if (w >= n - 1) w = 0; return w; };
   if (r.dock) r.dock.wall = fixW(r.dock.wall);
   P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id) c.dock.toWall = fixW(c.dock.toWall); });
@@ -42,6 +54,7 @@ function shiftRefs(r, i, d) {   // nach dem Teilen von Wand i: Verweise auf spä
   r.diags.forEach(x => { if (x.a > i) x.a += d; if (x.b > i) x.b += d; });
   r.openings.forEach(o => { if (o.wall > i) o.wall += d; });
   r.sections.forEach(s => { if (s.wall > i) s.wall += d; });
+  (r.beams || []).forEach(s => { if (s.wall > i) s.wall += d; });
 }
 function addOpening(r, type, wall, t) {
   const o = {id: uid(), type, wall, w: null, h: null, sill: null, pos: {t: t != null ? t : 0.5}};
@@ -51,15 +64,20 @@ function addOpening(r, type, wall, t) {
   toast(TYPES[type] + ' gesetzt. Jetzt die Breite messen.');
 }
 function addSection(r, wall, t, ang) {
-  const s = {id: uid(), name: 'S' + (P.rooms.reduce((k, x) => k + x.sections.length, 0) + 1), wall, pos: {t}, ang,
-    L: {on: true, hk: null, a: null, g: false, gh: null, ga: null}, R: {on: true, hk: null, a: null, g: false, gh: null, ga: null}, top: null, beams: []};
+  const s = {id: uid(), name: 'S' + (P.rooms.reduce((k, x) => k + x.sections.length, 0) + 1), wall, pos: {t}, ang};
   // eindeutigen Namen sicherstellen
   const names = new Set(); P.rooms.forEach(x => x.sections.forEach(y => names.add(y.name)));
   for (let k = 1; names.has(s.name); k++) s.name = 'S' + k;
   r.sections.push(s);
-  UI.sel = {kind: 'section', id: s.id}; UI.active = 's:' + r.id + ':' + s.id + ':Lhk';
+  // Wände an beiden Enden bekommen eine Schräge, falls dort noch nichts festgelegt ist
+  const ln = sectionLine(r, s);
+  [wall, ln ? ln.wallEnd : null].forEach(w => { if (w != null && !r.walls[w].roof) { ensureRoof(r, w).on = true; } });
+  UI.sel = {kind: 'section', id: s.id};
   commit(); UI.tool = 'select'; setView('sec:' + s.id);
-  toast('Schnitt ' + s.name + ' angelegt. Kniestock links messen, Neigung eintippen.');
+  UI.active = wallRoof(r, wall) && !mv(wallRoof(r, wall).hk) ? 'rf:' + r.id + ':' + wall + ':hk' : null;
+  if (wallRoof(r, wall)) UI.ssel = {kind: 'roof', wall};
+  renderAll();
+  toast('Schnitt ' + s.name + ' angelegt. Kniestock links messen, Neigung eintippen. Ist dort keine Schräge: rechts „senkrecht bis Decke“.');
 }
 function selectItem(r, sel) {
   if (!r) return;
@@ -72,11 +90,8 @@ function selectItem(r, sel) {
     const first = order.find(k => !field('o:' + r.id + ':' + sel.id + ':' + k).get());
     UI.active = 'o:' + r.id + ':' + sel.id + ':' + (first || 'w');
   }
-  if (sel.kind === 'section') {
-    const s = r.sections.find(x => x.id === sel.id);
-    const first = s && ['Lhk', 'top', 'Rhk'].find(k => { const f = field('s:' + r.id + ':' + sel.id + ':' + k); return f && !f.get() && (k === 'top' || s[k[0]].on); });
-    UI.active = first ? 's:' + r.id + ':' + sel.id + ':' + first : null;
-  }
+  if (sel.kind === 'section') UI.active = null;
+  if (sel.kind === 'beam') UI.active = firstOpen('b:' + r.id + ':' + sel.id + ':', ['z', 'x', 'b']);
   renderAll();
 }
 

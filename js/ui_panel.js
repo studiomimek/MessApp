@@ -34,17 +34,20 @@ function renderPanel() {
   if (!UI.panelOpen) return;
   const keepScroll = el.scrollTop;
   let h = '';
-  if (UI.view === '3d') h = panel3D();
-  else if (UI.view.startsWith('sec:')) { const f = findSection(UI.view.slice(4)); h = f ? sectionCard(f.r, f.s, true) : ''; }
+  if (pvOpen()) h = pvPanelHtml();   // [Fotos]
+  else if (UI.view === '3d') h = panel3D();
+  else if (UI.view.startsWith('sec:')) { const f = findSection(UI.view.slice(4)); h = f ? secPanel(f.r, f.s) : ''; }
   else {
     const r = roomById(UI.room), nt = UI.note && P.notes.find(x => x.id === UI.note);
-    if (nt) h = noteCard(nt) + (r ? roomHeader(r, true) : '');
+    const ph = photoSel();   // [Fotos]
+    if (ph) h = photoCard(ph) + (r ? roomHeader(r, true) : '');
+    else if (nt) h = noteCard(nt) + (r ? roomHeader(r, true) : '');
     else if (!r) h = '<div class="card"><h3>Noch kein Raum</h3><div class="note">Links das Werkzeug <b>Skizze</b> wählen und den Raum grob zeichnen. Alternativ <b>Ecken</b> antippen oder ein <b>Rechteck</b> aufziehen.</div>' +
       '<div class="note">Laser: oben „Laser verbinden“ tippen. Messwerte ohne Ziel landen in der Ablage unten.</div></div>';
     else if (UI.sel && detailCard(r)) h = detailCard(r) + roomHeader(r, true);
     else h = roomCard(r);
   }
-  const key = UI.view + '|' + (UI.sel ? UI.sel.kind + (UI.sel.id || UI.sel.i) : '') + '|' + UI.room;
+  const key = UI.view + '|' + (UI.sel ? UI.sel.kind + (UI.sel.id || UI.sel.i) : '') + '|' + ownKey(UI.ssel) + '|' + UI.room + '|' + (UI.note || '') + '|' + (PV.id || UI.photo || '');   // [Fotos]
   el.innerHTML = h;
   el.scrollTop = key === UI.panelKey ? keepScroll : 0;
   UI.panelKey = key;
@@ -55,7 +58,7 @@ function noteCard(nt) {
   let h = '<div class="card"><h3>' + (nt.type === 'text' ? 'Text-Notiz' : 'Notiz (Stift)') + '<span class="act"><button class="btn sm" data-act="noteClose">✕</button></span></h3>';
   if (nt.type === 'text') h += '<textarea class="txt" data-in="noteText" style="width:100%;height:80px;padding:8px">' + esc(nt.text || '') + '</textarea>' +
     '<div class="row"><label>Schriftgröße</label><div class="seg">' + [12, 15, 20, 28].map(z => '<button data-act="noteSize:' + z + '" class="' + ((nt.size || 15) === z ? 'on' : '') + '">' + z + '</button>').join('') + '</div></div>';
-  h += '<div class="note">Zum Verschieben die Notiz mit „Auswahl“ ziehen.</div>';
+  h += '<div class="note">Gewählte Notiz mit „Auswahl“ ziehen zum Verschieben. Mehrere auf einmal: Werkzeug „Notiz“ → „Wählen“ und ein Rechteck aufziehen.</div>';
   h += '<div class="btns"><button class="btn dng" data-act="noteDel">Notiz löschen</button></div></div>';
   return h;
 }
@@ -66,7 +69,7 @@ function roomHeader(r, compact) {
   if (UI.roomList) h += roomListHtml(r);
   if (!compact) h += '<div class="row"><input class="txt" data-in="name" value="' + esc(r.name) + '" placeholder="Raumname"><input class="txt" data-in="nr" value="' + esc(r.nr) + '" placeholder="Nr." style="width:80px"></div>';
   h += '<div class="facts">' + fmt(sol.area, 2) + ' m² · Umfang ' + fmt(sol.perim, 2) + ' m · ' + sol.measured + '/' + n + ' Wände gemessen</div>';
-  if (!compact) { h += statusHtml(r); h += fld('h:' + r.id, {label: r.sections.length ? 'Höhe ohne Schräge' : 'Lichte Raumhöhe'}); h += areaHtml(r); }
+  if (!compact) { h += statusHtml(r); h += fld('h:' + r.id, {label: r.walls.some(w => w.roof && w.roof.on) ? 'Decke / Kehlbalken' : 'Lichte Raumhöhe'}); h += areaHtml(r); }
   return h + '</div>';
 }
 // Flächen unter Schrägen (WoFlV) und Volumen
@@ -113,14 +116,21 @@ function roomCard(r) {
   // Schnitte
   h += '<div class="card">' + foldHead('sec', 'Schnitte', r.sections.length, '<button class="btn sm" data-tool="section">+ Schnitt</button>');
   if (UI.unfold.sec) h += r.sections.length ? '<div class="list">' + r.sections.map(s => {
-    const ln = sectionLine(r, s), pr = ln ? sectionProfile(r, s, ln.W) : null;
+    const pr = sectionProfile(r, s);
     return '<div class="it" data-pick="section:' + s.id + '"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + SEC_COLORS[sectionIndex(s) % SEC_COLORS.length] + '"></span><span class="k">' + esc(s.name) + ' · ab Wand ' + wallName(r, s.wall) + '</span><span>' + (pr ? 'max. ' + fmt(pr.maxZ, 2) + ' m' : '') + '</span><button class="btn sm" data-view="sec:' + s.id + '">öffnen</button></div>';
   }).join('') + '</div>' : '<div class="note">Für Dachschrägen einen Schnitt quer durch den Raum ziehen.</div>';
+  h += '</div>';
+  // Pfetten / Balken
+  h += '<div class="card">' + foldHead('beam', 'Pfetten / Balken', (r.beams || []).length, '<button class="btn sm" data-tool="beam">+ Pfette</button>');
+  if (UI.unfold.beam) h += (r.beams || []).length ? '<div class="list">' + r.beams.map(bm => { const bv = beamVals(bm); return '<div class="it pick" data-pick="beam:' + bm.id + '"><span class="k">' + esc(beamName(r, bm)) + ' · Wand ' + wallName(r, bm.wall) + '</span><span>UK ' + (bv.est.z ? '≈' : '') + fmt(bv.z, 2) + '</span></div>'; }).join('') + '</div>' : '<div class="note">Werkzeug „Pfette“ wählen und neben die Wand tippen, zu der sie parallel läuft. Geht auch im Schnitt.</div>';
   h += '</div>';
   // Diagonalen
   h += '<div class="card">' + foldHead('diag', 'Diagonalen', r.diags.length, '<button class="btn sm" data-tool="diag">+ Diagonale</button>');
   if (UI.unfold.diag) h += r.diags.length ? r.diags.map(d => fld('d:' + r.id + ':' + d.id, {label: 'Diagonale <b>' + letter(d.a) + '–' + letter(d.b) + '</b>', est: dist(sol.pts[d.a], sol.pts[d.b])})).join('') : '<div class="note">Zur Kontrolle, wenn der Raum nicht schließt oder Wände schief sind.</div>';
   h += '</div>';
+  // Drehen
+  h += '<div class="card"><h3>Raum drehen</h3><div class="btns" style="margin-top:0"><button class="btn" data-act="rotRoom:-90">↻ 90°</button><button class="btn" data-act="rotRoom:90">↺ 90°</button><input class="txt" style="width:90px" inputmode="decimal" data-in="rotDeg" placeholder="Grad"></div>' +
+    '<div class="note">' + (r.dock ? 'Angedockt: der Raum dreht sich mit seinem Nachbarraum.' : 'Oder Raum antippen und den Drehgriff (⟳) ziehen. Positiv = gegen den Uhrzeigersinn.') + '</div></div>';
   h += '<div class="btns"><button class="btn dng" data-act="delRoom">Raum löschen</button></div>';
   return h;
 }
@@ -140,7 +150,7 @@ function detailCard(r) {
       fld('w:' + r.id + ':' + i, {label: 'Länge (innen)', calc: sol.wallState[i] === 'calc' ? sol.lens[i] : null, est: sol.wallState[i] === 'est' ? sol.lens[i] : null}) +
       '<div class="row"><label>Wandstärke (m)</label><input class="txt" style="width:110px" inputmode="decimal" data-in="wallT" data-i="' + i + '" value="' + (r.walls[i].t != null ? fmt(r.walls[i].t, 3) : '') + '" placeholder="' + fmt(P.settings.wallT, 3) + '"></div>' +
       '<div class="btns"><button class="btn" data-act="addOp:door:' + i + '">+ Tür</button><button class="btn" data-act="addOp:window:' + i + '">+ Fenster</button><button class="btn" data-act="addOp:dormer:' + i + '">+ Gaube</button><button class="btn" data-act="split:' + i + '">Wand teilen</button></div></div>' +
-      dockCard(r, i);
+      roofCard(r, i, false) + dockCard(r, i);
   }
   if (s.kind === 'corner') {
     const i = s.i, c = r.corners[i], tg = cornerTargets(r)[i];
@@ -152,42 +162,8 @@ function detailCard(r) {
       '<div class="note">„Frei“: Der Winkel ergibt sich aus einer gemessenen Diagonale. Für schiefe Wände.</div>' +
       '<div class="btns"><button class="btn" data-act="diagFrom:' + i + '">Diagonale ab ' + letter(i) + '</button>' + (n > 3 ? '<button class="btn dng" data-act="delCorner:' + i + '">Ecke löschen</button>' : '') + '</div></div>';
   }
-  if (s.kind === 'opening') {
-    const o = r.openings.find(x => x.id === s.id); if (!o) return '';
-    const sp = openingSpan(r, o), p = 'o:' + r.id + ':' + o.id + ':';
-    const ref = o.pos.ref || o.prefRef || nearRef(r, o);
-    if (o.link) {
-      const par = roomById(r.dock && r.dock.to);
-      return '<div class="card sel"><h3>' + openingName(r, o) + ' (gemeinsam) · Wand ' + wallName(r, o.wall) + '<button class="btn" data-act="desel">✕</button></h3>' +
-        '<div class="note">Dieselbe Tür wie in ' + esc(par ? par.name : 'Nachbarraum') + '. Breite und Höhe gelten für beide Räume.</div>' +
-        fld(p + 'w', {label: 'Breite'}) +
-        '<div class="row"><span class="k">Abstand messen ab</span><div class="seg"><button data-act="oref:a" class="' + (ref === 'a' ? 'on' : '') + '">Ecke ' + letter(o.wall) + '</button><button data-act="oref:b" class="' + (ref === 'b' ? 'on' : '') + '">Ecke ' + letter((o.wall + 1) % n) + '</button></div></div>' +
-        fld(p + 'd', {label: 'Abstand Ecke ' + letter(ref === 'a' ? o.wall : (o.wall + 1) % n) + ' (in diesem Raum)', est: ref === 'a' ? sp.s0 : sp.g.L - sp.s1}) +
-        '<div class="note">' + (sp.locked ? 'Eingemessen: die Tür legt die Lage des Raums fest.' : 'Abstand in diesem Raum messen, dann rastet der Raum über die Tür ein.') + '</div>' +
-        '<div class="btns"><button class="btn dng" data-act="delOp:' + o.id + '">Verbindung lösen</button></div></div>';
-    }
-    let h = '<div class="card sel"><h3>' + openingName(r, o) + ' · Wand ' + wallName(r, o.wall) + '<button class="btn" data-act="desel">✕</button></h3>' +
-      '<div class="row"><div class="seg">' + Object.keys(TYPES).map(t => '<button data-act="otype:' + t + '" class="' + (o.type === t ? 'on' : '') + '">' + TYPES[t] + '</button>').join('') + '</div></div>' +
-      fld(p + 'w', {label: 'Breite'}) +
-      '<div class="row"><span class="k">Abstand messen ab</span><div class="seg"><button data-act="oref:a" class="' + (ref === 'a' ? 'on' : '') + '">Ecke ' + letter(o.wall) + '</button><button data-act="oref:b" class="' + (ref === 'b' ? 'on' : '') + '">Ecke ' + letter((o.wall + 1) % n) + '</button></div></div>' +
-      fld(p + 'd', {label: 'Abstand Ecke ' + letter(ref === 'a' ? o.wall : (o.wall + 1) % n), est: ref === 'a' ? sp.s0 : sp.g.L - sp.s1});
-    if (o.type === 'door') {
-      const din = doorDin(r, o);
-      h += '<div class="row"><span class="k">Aufschlag</span><div class="seg"><button data-act="oswing:in" class="' + (o.swing !== 'out' ? 'on' : '') + '">nach innen</button><button data-act="oswing:out" class="' + (o.swing === 'out' ? 'on' : '') + '">nach außen</button></div></div>' +
-        '<div class="row"><span class="k">Anschlag</span><div class="seg"><button data-act="odin:L" class="' + (din === 'L' ? 'on' : '') + '">DIN links</button><button data-act="odin:R" class="' + (din === 'R' ? 'on' : '') + '">DIN rechts</button></div></div>';
-    }
-    if (o.type !== 'dormer') h += fld(p + 'h', {label: 'Höhe'});
-    if (o.type === 'window') h += fld(p + 'sill', {label: 'Brüstung'});
-    if (o.type === 'dormer') {
-      const dg = dormerGeom(r, o);
-      h += fld(p + 'gh', {label: 'Höhe Gaubenwand'}) + fld(p + 'ga', {label: 'Gaubendach (0° = flach)'}) +
-        '<div class="kv" style="margin-top:6px"><span>Tiefe bis zur Schräge</span><span>≈' + fmt(dg.xg, 2) + ' m</span></div>' +
-        '<div class="note">' + (dg.roofKnown ? 'Kniestock und Neigung kommen aus dem Schnitt an dieser Wand.' : 'Für die Tiefe braucht die Gaube einen Schnitt mit Schräge an dieser Wand.') + '</div>';
-    }
-    h += '<div class="note">' + (sp.locked ? 'Lage ist gesperrt 🔒. Zum Verschieben das Schloss beim Abstand antippen.' : 'Lage ist frei: in der Zeichnung verschieben, Abstand messen oder mit dem Schloss sperren.') + '</div>' +
-      '<div class="btns"><button class="btn dng" data-act="delOp:' + o.id + '">Löschen</button></div></div>';
-    return h;
-  }
+  if (s.kind === 'opening') { const o = r.openings.find(x => x.id === s.id); return o ? openingCard(r, o, false) : ''; }
+  if (s.kind === 'beam') { const bm = (r.beams || []).find(x => x.id === s.id); return bm ? beamCard(r, bm, false) : ''; }
   if (s.kind === 'diag') {
     const d = r.diags.find(x => x.id === s.id); if (!d) return '';
     return '<div class="card sel"><h3>Diagonale ' + letter(d.a) + '–' + letter(d.b) + '<button class="btn" data-act="desel">✕</button></h3>' +
@@ -199,6 +175,42 @@ function detailCard(r) {
     return sectionCard(r, sec, false);
   }
   return '';
+}
+// Karte einer Öffnung (Tür, Fenster, Gaube); sec: im Schnitt gewählt
+function openingCard(r, o, sec) {
+  const sp = openingSpan(r, o), p = 'o:' + r.id + ':' + o.id + ':', n = r.walls.length, X = '<button class="btn" data-act="' + (sec ? 'sdesel' : 'desel') + '">✕</button>';
+  const ref = o.pos.ref || o.prefRef || nearRef(r, o);
+  if (o.link) {
+    const par = roomById(r.dock && r.dock.to);
+    return '<div class="card sel"><h3>' + openingName(r, o) + ' (gemeinsam) · Wand ' + wallName(r, o.wall) + '' + X + '</h3>' +
+      '<div class="note">Dieselbe Tür wie in ' + esc(par ? par.name : 'Nachbarraum') + '. Breite und Höhe gelten für beide Räume.</div>' +
+      fld(p + 'w', {label: 'Breite'}) +
+      '<div class="row"><span class="k">Abstand messen ab</span><div class="seg"><button data-act="oref:a" class="' + (ref === 'a' ? 'on' : '') + '">Ecke ' + letter(o.wall) + '</button><button data-act="oref:b" class="' + (ref === 'b' ? 'on' : '') + '">Ecke ' + letter((o.wall + 1) % n) + '</button></div></div>' +
+      fld(p + 'd', {label: 'Abstand Ecke ' + letter(ref === 'a' ? o.wall : (o.wall + 1) % n) + ' (in diesem Raum)', est: ref === 'a' ? sp.s0 : sp.g.L - sp.s1}) +
+      '<div class="note">' + (sp.locked ? 'Eingemessen: die Tür legt die Lage des Raums fest.' : 'Abstand in diesem Raum messen, dann rastet der Raum über die Tür ein.') + '</div>' +
+      '<div class="btns"><button class="btn dng" data-act="delOp:' + o.id + '">Verbindung lösen</button></div></div>';
+  }
+  let h = '<div class="card sel"><h3>' + openingName(r, o) + ' · Wand ' + wallName(r, o.wall) + '' + X + '</h3>' +
+    '<div class="row"><div class="seg">' + Object.keys(TYPES).map(t => '<button data-act="otype:' + t + '" class="' + (o.type === t ? 'on' : '') + '">' + TYPES[t] + '</button>').join('') + '</div></div>' +
+    fld(p + 'w', {label: 'Breite'}) +
+    '<div class="row"><span class="k">Abstand messen ab</span><div class="seg"><button data-act="oref:a" class="' + (ref === 'a' ? 'on' : '') + '">Ecke ' + letter(o.wall) + '</button><button data-act="oref:b" class="' + (ref === 'b' ? 'on' : '') + '">Ecke ' + letter((o.wall + 1) % n) + '</button></div></div>' +
+    fld(p + 'd', {label: 'Abstand Ecke ' + letter(ref === 'a' ? o.wall : (o.wall + 1) % n), est: ref === 'a' ? sp.s0 : sp.g.L - sp.s1});
+  if (o.type === 'door') {
+    const din = doorDin(r, o);
+    h += '<div class="row"><span class="k">Aufschlag</span><div class="seg"><button data-act="oswing:in" class="' + (o.swing !== 'out' ? 'on' : '') + '">nach innen</button><button data-act="oswing:out" class="' + (o.swing === 'out' ? 'on' : '') + '">nach außen</button></div></div>' +
+      '<div class="row"><span class="k">Anschlag</span><div class="seg"><button data-act="odin:L" class="' + (din === 'L' ? 'on' : '') + '">DIN links</button><button data-act="odin:R" class="' + (din === 'R' ? 'on' : '') + '">DIN rechts</button></div></div>';
+  }
+  if (o.type !== 'dormer') h += fld(p + 'h', {label: 'Höhe'});
+  if (o.type === 'window') h += fld(p + 'sill', {label: 'Brüstung'});
+  if (o.type === 'dormer') {
+    const dg = dormerGeom(r, o);
+    h += fld(p + 'gh', {label: 'Höhe Gaubenwand'}) + fld(p + 'ga', {label: 'Gaubendach (0° = flach)'}) +
+      '<div class="kv" style="margin-top:6px"><span>Tiefe bis zur Schräge</span><span>≈' + fmt(dg.xg, 2) + ' m</span></div>' +
+      '<div class="note">' + (dg.roofKnown ? 'Kniestock und Neigung kommen aus dem Schnitt an dieser Wand.' : 'Für die Tiefe braucht die Gaube einen Schnitt mit Schräge an dieser Wand.') + '</div>';
+  }
+  h += '<div class="note">' + (sp.locked ? 'Lage ist gesperrt 🔒. Zum Verschieben das Schloss beim Abstand antippen.' : 'Lage ist frei: in der Zeichnung verschieben, Abstand messen oder mit dem Schloss sperren.') + '</div>' +
+    '<div class="btns"><button class="btn dng" data-act="delOp:' + o.id + '">Löschen</button></div></div>';
+  return h;
 }
 // Andocken: Karte zur gewählten Wand
 function dockCard(r, i) {
@@ -273,56 +285,107 @@ function linkDoor(r, poId) {
   commit(); renderAll();
   toast('Tür verbunden. Jetzt in diesem Raum den Abstand der Tür zur Ecke messen.');
 }
+// Dach an Wand w (Schräge oder senkrechte Wand, Kniestock, Neigung, Knicke); sec: im Schnitt gewählt
+function roofCard(r, w, sec) {
+  const rf = r.walls[w].roof, on = !!(rf && rf.on), p = 'rf:' + r.id + ':' + w + ':', kinks = (rf && rf.kinks) || [];
+  let h = '<div class="card' + (sec ? ' sel' : '') + '"><h3>Dach an Wand ' + wallName(r, w) + (sec ? '<button class="btn" data-act="sdesel">✕</button>' : '') + '</h3>';
+  h += '<div class="row"><div class="seg"><button data-act="ron:' + w + ':1" class="' + (on ? 'on' : '') + '">Schräge</button><button data-act="ron:' + w + ':0" class="' + (!on ? 'on' : '') + '">senkrecht bis Decke</button></div></div>';
+  if (on) {
+    h += fld(p + 'hk', {label: 'Kniestock'}) + fld(p + 'a', {label: 'Neigung' + (kinks.length ? ' unten' : '')});
+    kinks.forEach((k, j) => {
+      h += '<div class="dormbox"><div class="dt" style="display:flex;justify-content:space-between;align-items:center"><span>Knick ' + (j + 1) + '</span><button class="btn sm dng" data-act="delKink:' + w + ':' + k.id + '">✕</button></div>' +
+        fld(p + 'K' + k.id + '_z', {label: 'Höhe des Knicks'}) + fld(p + 'K' + k.id + '_a', {label: 'Neigung darüber'}) + '</div>';
+    });
+    h += '<div class="btns"><button class="btn" data-act="addKink:' + w + '">+ Knick (Dach teilen)</button></div>';
+    const f = sec && findSection(UI.view.slice(4)), ln = f && sectionLine(r, f.s);
+    if (ln) {
+      const k = Math.abs(wallAlong(r, w, ln).k), rv = roofVals(r, w);
+      if (k < 0.05) h += '<div class="st info">Dieser Schnitt läuft parallel zu Wand ' + wallName(r, w) + ': ihre Neigung ist hier nicht zu sehen.</div>';
+      else if (k < 0.985 && rv) h += '<div class="st info">Der Schnitt trifft Wand ' + wallName(r, w) + ' schräg (um ' + fmt(Math.acos(k) / DEG, 0) + '° gedreht). Im Bild erscheint die Neigung deshalb flacher (≈' + fmt(Math.atan(Math.tan(rv.a * DEG) * k) / DEG, 0) + '°). Eingetragen wird der Wert senkrecht zur Wand.</div>';
+    }
+    h += '<div class="note">Kniestock an der Wand messen, Neigung quer zur Wand (Neigungsmesser an die Schräge). Ein Knick teilt die Schräge, z. B. Mansarde oder Gaubendach.</div>';
+  } else h += '<div class="note">Die Wand geht senkrecht bis zur Decke.</div>';
+  const ds = r.openings.filter(o => o.type === 'dormer' && o.wall === w);
+  if (ds.length) h += '<div class="btns">' + ds.map(o => '<button class="btn sm" data-' + (sec ? 'ssel="dormer:' : 'pick="opening:') + o.id + '">' + openingName(r, o) + '</button>').join('') + '</div>';
+  const bs = (r.beams || []).filter(bm => bm.wall === w);
+  h += '<div class="btns">' + bs.map(bm => '<button class="btn sm" data-' + (sec ? 'ssel="beam:' : 'pick="beam:') + bm.id + '">' + esc(beamName(r, bm)) + '</button>').join('') + '<button class="btn sm" data-act="addBeamW:' + w + '">+ Pfette an dieser Wand</button></div>';
+  return h + '</div>';
+}
+// Pfette / Balken: Art, Bezugswand, Unterkante, Abstand, Breite
+function beamCard(r, bm, sec) {
+  const p = 'b:' + r.id + ':' + bm.id + ':';
+  let h = '<div class="card sel"><h3>' + esc(beamName(r, bm)) + '<button class="btn" data-act="' + (sec ? 'sdesel' : 'desel') + '">✕</button></h3>';
+  h += '<div class="row"><div class="seg wrap">' + BEAM_KINDS.map(k => '<button data-act="bkind:' + bm.id + ':' + k + '" class="' + ((bm.kind || 'Pfette') === k ? 'on' : '') + '">' + k + '</button>').join('') + '</div></div>';
+  h += '<div class="row"><label>Parallel zu Wand</label><select class="txt" style="width:120px" data-in="beamWall" data-id="' + bm.id + '">' + r.walls.map((w, i) => '<option value="' + i + '"' + (i === bm.wall ? ' selected' : '') + '>' + wallName(r, i) + '</option>').join('') + '</select></div>';
+  h += fld(p + 'z', {label: 'Unterkante über Boden'}) + fld(p + 'x', {label: 'Abstand von Wand ' + wallName(r, bm.wall)}) + fld(p + 'b', {label: 'Breite (Unterseite)'});
+  const rf = roomRoof(r), st = rf.strips.find(q => q.bm === bm);
+  if (st) { const z = roofZ(rf, add(wallGeom(r, bm.wall).at(wallGeom(r, bm.wall).L / 2), mul(st.inw, st.d0 + 0.005)), rf.pieces0); if (isFinite(z) && z <= st.z + 1e-3) h += '<div class="st warn">Mit diesen Werten liegt die Unterkante über der Dachfläche: die Pfette ist nicht sichtbar.</div>'; }
+  h += '<div class="note">Abstand waagrecht und senkrecht zur Wand bis zur nahen Kante. Die Pfette läuft parallel zur Wand durch den ganzen Raum; Flächen nach WoFlV zählen bis zur Dachfläche, vom Volumen wird sie abgezogen.</div>';
+  h += '<div class="btns"><button class="btn dng" data-act="delBeam:' + bm.id + '">Löschen</button></div></div>';
+  return h;
+}
+// Decke / Kehlbalken (gilt für den ganzen Raum)
+function topCard(r) {
+  let h = '<div class="card sel"><h3>Decke / Kehlbalken<button class="btn" data-act="sdesel">✕</button></h3>' + fld('h:' + r.id, {label: 'Höhe über Boden'});
+  if (r.hE != null && mv(r.h) == null) h += '<div class="btns"><button class="btn" data-act="topClear">Geschätzte Decke entfernen</button></div>';
+  return h + '<div class="note">Gilt für den ganzen Raum. Leer lassen, wenn die Schrägen bis zum First gehen.</div></div>';
+}
+// Seitenleiste in der Schnittansicht: gewähltes Bauteil, sonst Übersicht des Schnitts
+function secPanel(r, s) {
+  const nt = UI.note && P.notes.find(x => x.id === UI.note);
+  if (nt) return noteCard(nt);
+  const q = UI.ssel;
+  let h = '';
+  if (q && q.kind === 'roof') h = roofCard(r, q.wall, true);
+  else if (q && (q.kind === 'dormer' || q.kind === 'opening')) { const o = r.openings.find(x => x.id === q.id); h = o ? openingCard(r, o, true) : ''; }
+  else if (q && q.kind === 'beam') { const bm = (r.beams || []).find(x => x.id === q.id); h = bm ? beamCard(r, bm, true) : ''; }
+  else if (q && q.kind === 'top') h = topCard(r);
+  if (h) return h + '<div class="btns"><button class="btn" data-act="sdesel">Übersicht ' + esc(s.name) + '</button></div>';
+  return sectionCard(r, s, true);
+}
 function sectionCard(r, s, inView) {
-  const ln = sectionLine(r, s), p = 's:' + r.id + ':' + s.id + ':';
-  const pr = ln ? sectionProfile(r, s, ln.W) : null, n = r.walls.length;
+  const ln = sectionLine(r, s), p = 's:' + r.id + ':' + s.id + ':', pr = ln ? sectionProfile(r, s) : null, n = r.walls.length;
   const ref = s.pos.ref || s.prefRef || ((s.pos.t != null ? s.pos.t : .5) > 0.5 ? 'b' : 'a');
-  const side = (k, nm) => {
-    const sd = s[k], dm = sectionDormer(r, s, ln, k);
-    let h = '<div class="card"><h3>' + nm + '<span class="act"><div class="seg"><button data-act="son:' + k + ':1" class="' + (sd.on ? 'on' : '') + '">Schräge</button><button data-act="son:' + k + ':0" class="' + (!sd.on ? 'on' : '') + '">Wand</button></div></span></h3>';
-    if (sd.on) {
-      h += fld(p + k + 'hk', {label: 'Kniestock'}) + fld(p + k + 'a', {label: 'Neigung'});
-      if (dm) {
-        const op = 'o:' + r.id + ':' + dm.id + ':';
-        h += '<div class="dormbox"><div class="dt">' + openingName(r, dm) + ' (aus dem Grundriss)</div>' + fld(op + 'gh', {label: 'Höhe Gaubenwand'}) + fld(op + 'ga', {label: 'Gaubendach (0° = flach)'}) + '</div>';
-      } else if (sd.g) {
-        h += '<label class="chk"><input type="checkbox" data-act="sg:' + k + '" checked> Gaube in diesem Schnitt (alt)</label>' + fld(p + k + 'gh', {label: 'Gaubenwand (Höhe)'}) + fld(p + k + 'ga', {label: 'Gaubendach-Neigung'});
-      } else h += '<div class="note">Gaube? Im Grundriss mit dem Werkzeug „Gaube“ auf diese Wand setzen; trifft der Schnitt sie, erscheint sie hier.</div>';
-    } else h += '<div class="note">Senkrechte Wand bis zur Decke.</div>';
-    return h + '</div>';
-  };
   let h = '<div class="card sel"><h3>Schnitt ' + esc(s.name) + ' · ' + esc(r.name) + (inView ? '' : '<button class="btn" data-act="desel">✕</button>') + '</h3>';
   if (!inView) h += '<div class="btns" style="margin:0 0 6px"><button class="btn pri" data-view="sec:' + s.id + '">Schnitt öffnen</button></div>';
   if (ln) h += '<div class="kv"><span>Von Wand</span><span>' + wallName(r, s.wall) + '</span><span>Bis Wand</span><span>' + wallName(r, ln.wallEnd) + '</span><span>Breite</span><span>' + fmtM(ln.W) + ' m</span>' + (pr ? '<span>Größte Höhe</span><span>' + fmt(pr.maxZ, 2) + ' m</span>' : '') + '</div>';
   else h += '<div class="st err">Der Schnitt trifft keine gegenüberliegende Wand.</div>';
   h += '<div class="row" style="margin-top:6px"><span class="k">Lage ab</span><div class="seg"><button data-act="sref:a" class="' + (ref === 'a' ? 'on' : '') + '">Ecke ' + letter(s.wall) + '</button><button data-act="sref:b" class="' + (ref === 'b' ? 'on' : '') + '">Ecke ' + letter((s.wall + 1) % n) + '</button></div></div>';
   h += fld(p + 'd', {label: 'Abstand zu Ecke ' + refLetter(r, s.wall, ref), est: ln ? (ref === 'a' ? ln.pos : ln.g.L - ln.pos) : null});
-  h += '<div class="row"><label>Winkel zur Wand (°)</label><input class="txt" style="width:90px" inputmode="decimal" data-in="secAng" value="' + fmt(s.ang, 1) + '"></div></div>';
-  h += side('L', 'Links (Wand ' + wallName(r, s.wall) + ')');
-  h += '<div class="card"><h3>Oben</h3>' + fld(p + 'top', {label: 'Decke / Kehlbalken', est: pr && pr.top == null ? null : undefined}) +
-    '<div class="note">Leer lassen, wenn die Schrägen bis zum First gehen.</div></div>';
-  h += side('R', 'Rechts' + (ln ? ' (Wand ' + wallName(r, ln.wallEnd) + ')' : ''));
-  h += '<div class="card"><h3>Pfetten / Balken</h3>';
-  (s.beams || []).forEach(bm => {
-    const pb = p + 'B' + bm.id + '_', bp = pr && pr.beams.find(q => q.bm === bm);
-    h += '<div class="dormbox"><div class="dt" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span>' + beamName(s, bm) + ' · gemessen von ' + (bm.side === 'R' ? 'rechts' : 'links') + '</span><button class="btn sm dng" data-act="delBeam:' + bm.id + '">Löschen</button></div>' +
-      fld(pb + 'z', {label: 'Unterkante über Boden'}) + fld(pb + 'x', {label: 'Abstand von Wand ' + (bm.side === 'R' ? (ln ? wallName(r, ln.wallEnd) : 'rechts') : wallName(r, s.wall))}) + fld(pb + 'b', {label: 'Breite (Unterseite)'}) +
-      (bp && !bp.visible ? '<div class="st warn">Die Pfette liegt mit diesen Werten über der Decke und ist nicht sichtbar.</div>' : '') + '</div>';
-  });
-  h += '<div class="btns"><button class="btn" data-act="addBeam:L">+ Pfette links</button><button class="btn" data-act="addBeam:R">+ Pfette rechts</button></div>' +
-    '<div class="note">Für Balken unter der Schräge, z. B. eine verputzte Mittelpfette. Sie läuft parallel zur Wand durch den ganzen Raum und erscheint auch in 3D und im Export.</div></div>';
+  h += '<div class="row"><label>Winkel zur Wand (°)</label><input class="txt" style="width:90px" inputmode="decimal" data-in="secAng" value="' + fmt(s.ang, 1) + '"></div>';
+  h += '<div class="btns"><button class="btn sm" data-act="secPerp:L">⟂ zu Wand ' + wallName(r, s.wall) + '</button>' + (ln ? '<button class="btn sm" data-act="secPerp:R">⟂ zu Wand ' + wallName(r, ln.wallEnd) + '</button>' : '') + '</div>';
+  if (!inView) h += '<div class="note">Drehen: am Kreis (⟳) am Ende der Schnittlinie ziehen. Er rastet senkrecht zu jeder Wand ein.</div>';
+  h += '</div>';
+  if (inView && pr) {
+    const it = (sel, name, val, warn) => '<div class="it pick" data-ssel="' + sel + '"><span class="k">' + name + '</span><span class="m' + (warn ? ' warn' : '') + '">' + val + '</span></div>';
+    const roofLine = w => { const rv = roofVals(r, w); return rv ? 'Kniestock ' + (rv.est.hk ? '≈' : '') + fmt(rv.hk, 2) + ' · ' + (rv.est.a ? '≈' : '') + fmt(rv.a, 0) + '°' + (rv.segs.length > 1 ? ' · ' + (rv.segs.length - 1) + ' Knick' : '') : 'senkrecht'; };
+    const seen = new Set(pr.prof0.map(sg => segOwner(pr.rf, sg.pl)).filter(o => o.kind === 'roof').map(o => o.wall));
+    const walls = [pr.ends.L.wall, pr.ends.R.wall].concat([...seen].filter(w => w !== pr.ends.L.wall && w !== pr.ends.R.wall));
+    let l = walls.map((w, k) => it('roof:' + w, 'Dach Wand ' + wallName(r, w) + (k === 0 ? ' (links)' : k === 1 ? ' (rechts)' : ''), roofLine(w))).join('');
+    if (pr.prof.some(sg => !sg.pl)) l += it('top:', 'Decke / Kehlbalken', (pr.topEst ? '≈' : '') + fmt(pr.top, 2));
+    const dms = [...new Set(pr.prof0.map(sg => segOwner(pr.rf, sg.pl)).filter(o => o.kind === 'dormer').map(o => o.id))];
+    dms.forEach(id => { const o = r.openings.find(x => x.id === id); if (o) { const dv = dormerVals(o); l += it('dormer:' + id, openingName(r, o) + ' (Wand ' + wallName(r, o.wall) + ')', 'Wand ' + (dv.est.gh ? '≈' : '') + fmt(dv.gh, 2) + ' · ' + (dv.est.ga ? '≈' : '') + fmt(dv.ga, 0) + '°'); } });
+    sectionOpenings(r, s, pr.ln).forEach(op => { l += it('opening:' + op.o.id, openingName(r, op.o) + ' (Wand ' + wallName(r, op.o.wall) + ')', (op.type === 'window' ? 'Brüstung ' + (op.est.sill ? '≈' : '') + fmt(op.sill, 2) + ' · ' : '') + 'Höhe ' + (op.est.h ? '≈' : '') + fmt(op.h, 2)); });
+    (r.beams || []).forEach(bm => { const bp = pr.beams.find(x => x.bm === bm), bv = beamVals(bm); l += it('beam:' + bm.id, esc(beamName(r, bm)) + ' (Wand ' + wallName(r, bm.wall) + ')', bp ? (bp.visible ? 'UK ' + (bv.est.z ? '≈' : '') + fmt(bv.z, 2) : 'über der Decke') : 'nicht im Schnitt', bp && !bp.visible); });
+    h += '<div class="card"><h3>Im Schnitt</h3><div class="list">' + l + '</div>' +
+      '<div class="btns"><button class="btn sm" data-act="addBeamW:' + pr.ends.L.wall + '">+ Pfette an ' + wallName(r, pr.ends.L.wall) + '</button><button class="btn sm" data-act="addBeamW:' + pr.ends.R.wall + '">+ Pfette an ' + wallName(r, pr.ends.R.wall) + '</button></div>' +
+      '<div class="note">Bauteil im Bild oder hier antippen: dann erscheinen seine Werte und die Kreise zum Ziehen. Eine Zahl im Bild antippen: messen oder eintippen. Werte gehören zur Wand, Gaube oder Pfette und gelten in allen Schnitten.</div></div>';
+  }
   h += '<div class="btns">' + (inView ? '<button class="btn" data-view="plan">Zum Grundriss</button>' : '') + '<button class="btn dng" data-act="delSec:' + s.id + '">Schnitt löschen</button></div>';
   return h;
 }
 function panel3D() {
   let h = '<div class="card"><h3>Räume in 3D</h3><div class="list rl">';
-  P.floors.forEach(f => { const rs = P.rooms.filter(r => r.floor === f.id); if (!rs.length) return;
-  if (P.floors.length > 1) h += '<div class="note" style="margin:8px 0 2px"><b>' + esc(f.name) + '</b> · ' + fmt(f.elev || 0, 2) + ' m</div>';
-  rs.forEach(r => {
-    const sol = solveRoom(r);
-    h += '<div class="it' + (r.id === UI.room ? ' sel' : '') + '"><button class="eye' + (r.hidden ? ' off' : '') + '" data-act="hide:' + r.id + '">' + (r.hidden ? EYE_OFF : EYE) + '</button><span class="k">' + esc(r.name) + '</span><span class="m">' + fmt(sol.area, 2) + ' m² · ' + fmt(roomMaxH(r), 2) + ' m</span></div>';
-  }); });
-  h += '</div><div class="note">Auge antippen blendet einen Raum im Grundriss und in 3D aus. Bearbeitet wird im Grundriss und in den Schnitten.</div></div>';
+  P.floors.forEach(f => {
+    const rs = P.rooms.filter(r => r.floor === f.id); if (!rs.length) return;
+    const vis = rs.some(r => !r.hidden);
+    h += '<div class="it" style="margin-top:6px"><button class="eye' + (vis ? '' : ' off') + '" data-act="hideFloor:' + f.id + '" title="Ganzes Geschoss ein-/ausblenden">' + (vis ? EYE : EYE_OFF) + '</button><span class="k"><b>' + esc(f.name) + '</b> · ' + fmt(f.elev || 0, 2) + ' m</span><span class="m">' + rs.filter(r => !r.hidden).length + '/' + rs.length + '</span></div>';
+    rs.forEach(r => {
+      const sol = solveRoom(r);
+      h += '<div class="it' + (r.id === UI.room ? ' sel' : '') + '" style="padding-left:22px"><button class="eye' + (r.hidden ? ' off' : '') + '" data-act="hide:' + r.id + '">' + (r.hidden ? EYE_OFF : EYE) + '</button><span class="k">' + esc(r.name) + '</span><span class="m">' + fmt(sol.area, 2) + ' m² · ' + fmt(roomMaxH(r), 2) + ' m</span></div>';
+    });
+  });
+  h += '</div><div class="note">Auge am Geschoss blendet alle seine Räume aus oder ein, Auge am Raum nur diesen (auch im Grundriss). Bearbeitet wird im Grundriss und in den Schnitten.</div></div>';
   return h;
 }
 
@@ -336,7 +399,7 @@ function commitEdit(path, text) {
   if (isNaN(v)) { toast('Bitte eine Zahl eingeben, z. B. 3,455'); renderAll(); return; }
   if (f.kind === 'len' && !(v > 0 && v < 100)) { toast(v >= 100 ? 'Bitte in Metern eingeben, z. B. 3,455' : 'Bitte eine Länge größer 0 eingeben'); renderAll(); return; }
   if (f.kind === 'ang') {
-    const isCorner = path.startsWith('c:'), isDormer = /ga$/.test(path);
+    const isCorner = path.startsWith('c:'), isDormer = /:ga$/.test(path) || (path.startsWith('o:') && /_a$/.test(path));
     if (isCorner ? !(v > 0 && v < 360) : isDormer ? !(v >= 0 && v < 60) : !(v > 0 && v < 90)) { toast('Winkel außerhalb des sinnvollen Bereichs'); renderAll(); return; }
   }
   f.set(M(v, 'hand')); commit();
@@ -351,6 +414,14 @@ function onPanelClick(e) {
   const vw = t.closest('[data-view]'); if (vw) { setView(vw.dataset.view); return; }
   const tl = t.closest('[data-tool]'); if (tl) { setView('plan'); setTool(tl.dataset.tool); return; }
   const rm = t.closest('[data-room]'); if (rm) { UI.room = rm.dataset.room; UI.sel = null; UI.roomList = false; renderAll(); return; }
+  const ss = t.closest('[data-ssel]');
+  if (ss) {
+    const [k, id] = ss.dataset.ssel.split(':'), f = findSection(UI.view.slice(4));
+    UI.ssel = k === 'roof' ? {kind: 'roof', wall: +id} : k === 'top' ? {kind: 'top'} : {kind: k, id}; UI.note = null;
+    if (k === 'beam' && f) UI.active = firstOpen('b:' + f.r.id + ':' + id + ':', ['z', 'x', 'b']);
+    if (k === 'roof' && f && wallRoof(f.r, +id) && mv(wallRoof(f.r, +id).hk) == null) UI.active = 'rf:' + f.r.id + ':' + id + ':hk';
+    renderAll(); return;
+  }
   const pk = t.closest('[data-pick]'); if (pk) { const [k, id] = pk.dataset.pick.split(':'); selectItem(roomById(UI.room), {kind: k, id}); return; }
   const ac = t.closest('[data-act]'); if (ac && ac.tagName !== 'INPUT') { doAct(ac.dataset.act); return; }
   if (t.tagName === 'INPUT') return;
@@ -365,7 +436,6 @@ function onPanelClick(e) {
 }
 function onPanelChange(e) {
   const t = e.target, r = roomById(UI.room);
-  if (t.dataset.act && t.dataset.act.startsWith('sg:')) { doAct(t.dataset.act); return; }
   if (t.dataset.in === 'noteText') { const nt = P.notes.find(n => n.id === UI.note); if (nt) { if (t.value.trim()) nt.text = t.value; else { P.notes = P.notes.filter(n => n !== nt); UI.note = null; } commit(); renderAll(); } return; }
   if (!t.dataset.in || !r) return;
   const k = t.dataset.in;
@@ -378,6 +448,11 @@ function onPanelChange(e) {
   } else if (k === 'dockE') {
     const v = parseNum(t.value);
     if (r.dock && v != null && !isNaN(v) && Math.abs(v) < 100) { r.dock.e = v; commit(); renderAll(); } else { toast('Versatz in Metern, z. B. 0,5 oder -1,2'); renderPanel(); }
+  } else if (k === 'beamWall') {
+    const bm = (r.beams || []).find(q => q.id === t.dataset.id); if (bm) { bm.wall = +t.value; commit(); renderAll(); }
+  } else if (k === 'rotDeg') {
+    const v = parseNum(t.value); t.value = '';
+    if (v != null && isFinite(v) && Math.abs(v) > 1e-6 && Math.abs(v) <= 360) rotateRoom(r, v); else toast('Drehwinkel in Grad, z. B. 90 oder -12,5');
   } else if (k === 'secAng') {
     const f = findSection(UI.sel && UI.sel.kind === 'section' ? UI.sel.id : UI.view.slice(4)); const v = parseNum(t.value);
     if (f && v > 5 && v < 175) { f.s.ang = v; commit(); renderAll(); } else { toast('Winkel zwischen 5° und 175°'); renderPanel(); }
@@ -401,7 +476,13 @@ async function doAct(a) {
   const r = roomById(UI.room);
   const [k, x, y] = a.split(':');
   const secOf = () => { const id = UI.view.startsWith('sec:') ? UI.view.slice(4) : UI.sel && UI.sel.id; const f = findSection(id); return f && f.s; };
+  const selId = (UI.view.startsWith('sec:') && UI.ssel ? UI.ssel.id : null) || (UI.sel && UI.sel.id);
   if (k === 'desel') { UI.sel = null; renderAll(); return; }
+  if (k === 'sdesel') { UI.ssel = null; UI.note = null; renderAll(); return; }
+  if (k === 'hideFloor') {
+    const rs = P.rooms.filter(q => q.floor === x), vis = rs.some(q => !q.hidden);
+    rs.forEach(q => { q.hidden = vis; }); commit(); if (UI.view === '3d') fit3D(); renderAll(); return;
+  }
   if (k === 'noteClose') { UI.note = null; renderAll(); return; }
   if (k === 'noteDel') { P.notes = P.notes.filter(n => n.id !== UI.note); UI.note = null; commit(); renderAll(); toast('Notiz gelöscht'); return; }
   if (k === 'noteSize') { const nt = P.notes.find(n => n.id === UI.note); if (nt) { nt.size = +x; commit(); renderAll(); } return; }
@@ -433,15 +514,15 @@ async function doAct(a) {
     commit(); renderAll(); if (x === 'fix') startEdit('c:' + r.id + ':' + i); return;
   }
   if (k === 'diagFrom') { setTool('diag'); TOOLSTATE = {kind: 'diag', room: r.id, a: +x}; renderActbar(); draw(); return; }
-  if (k === 'otype') { const o = r.openings.find(z => z.id === UI.sel.id); if (o) { o.type = x; commit(); renderAll(); } return; }
+  if (k === 'otype') { const o = r.openings.find(z => z.id === selId); if (o) { o.type = x; commit(); renderAll(); } return; }
   if (k === 'oswing' || k === 'odin') {
-    const o = r.openings.find(z => z.id === UI.sel.id); if (!o) return;
+    const o = r.openings.find(z => z.id === selId); if (!o) return;
     if (k === 'oswing') o.swing = x;
     else if (doorDin(r, o) !== x) o.hinge = (o.hinge || 'a') === 'a' ? 'b' : 'a';
     commit(); renderAll(); return;
   }
   if (k === 'oref') {
-    const o = r.openings.find(z => z.id === UI.sel.id); if (!o) return;
+    const o = r.openings.find(z => z.id === selId); if (!o) return;
     const sp = openingSpan(r, o);
     if (o.pos.ref && mv(o.pos.d) != null) {
       if (o.pos.ref !== x) { o.pos = {ref: x, d: M(x === 'a' ? sp.s0 : sp.g.L - sp.s1, o.pos.d.src)}; toast('Abstand auf Ecke ' + refLetter(r, o.wall, x) + ' umgerechnet'); }
@@ -452,33 +533,39 @@ async function doAct(a) {
     r.openings = r.openings.filter(o => o.id !== x);
     if (r.dock && r.dock.door === x) r.dock.door = null;
     P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id) { const lo = c.openings.find(o => o.link === x); if (lo) { rebaseSketch(c); c.openings = c.openings.filter(o => o !== lo); if (c.dock.door === lo.id) c.dock.door = null; } } });
-    UI.sel = null; commit(); renderAll(); return;
+    UI.sel = null; UI.ssel = null; commit(); renderAll(); return;
   }
   if (k === 'delDiag') { r.diags = r.diags.filter(o => o.id !== x); UI.sel = null; commit(); renderAll(); return; }
   if (k === 'delSec') {
     if (!(await ask('Schnitt löschen?', 'Löschen'))) return;
-    r.sections = r.sections.filter(o => o.id !== x); UI.sel = null; if (UI.view === 'sec:' + x) UI.view = 'plan'; commit(); renderAll(); return;
+    r.sections = r.sections.filter(o => o.id !== x); P.notes = P.notes.filter(nt => nt.sec !== x); UI.sel = null; if (UI.view === 'sec:' + x) setView('plan'); commit(); renderAll(); return;
   }
-  if (k === 'addBeam') {
-    const s = secOf(), ln = s && sectionLine(r, s); if (!ln) return;
-    const pr = sectionProfile(r, s, ln.W), sv = pr[x], b = EST.beamB, W = ln.W;
-    let z = Math.min(Math.max(pr.maxZ - 0.3, 1.9), 2.3);
-    if (sv.on && z <= sv.hk + 0.2) z = sv.hk + Math.min(0.5, (pr.maxZ - sv.hk) / 2);
-    let x0 = sv.on ? (z + 0.05 - sv.hk) / Math.tan(clamp(sv.a, 3, 85) * DEG) : W / 4;
-    x0 = clamp(x0, 0.1, Math.max(0.1, W / 2 - b));
-    const bm = {id: uid(), side: x, x: null, b: null, z: null, xE: Math.round(x0 * 100) / 100, bE: b, zE: Math.round(z * 100) / 100};
-    s.beams = s.beams || []; s.beams.push(bm);
-    UI.active = 's:' + r.id + ':' + s.id + ':B' + bm.id + '_z';
-    commit(); renderAll(); toast(beamName(s, bm) + ' angelegt: Unterkante messen, dann Abstand von der Wand und Breite. Oder im Schnitt die Kreise ziehen.'); return;
-  }
+  if (k === 'ron') { const rf = ensureRoof(r, +x); rf.on = y === '1'; if (rf.on && mv(rf.hk) == null) UI.active = 'rf:' + r.id + ':' + x + ':hk'; commit(); renderAll(); return; }
+  if (k === 'addKink') { addKink(r, +x); return; }
+  if (k === 'delKink') { const rf = r.walls[+x] && r.walls[+x].roof; if (rf) rf.kinks = rf.kinks.filter(q => q.id !== y); commit(); renderAll(); return; }
+  if (k === 'addDKink') { const o = r.openings.find(q => q.id === x); if (o) addDormerKink(r, o); return; }
+  if (k === 'delDKink') { const o = r.openings.find(q => q.id === x); if (o) { o.kinks = (o.kinks || []).filter(q => q.id !== y); commit(); renderAll(); } return; }
+  if (k === 'addBeamW') { addBeam(r, +x, null); return; }
   if (k === 'delBeam') {
-    const s = secOf(); if (!s) return;
-    s.beams = (s.beams || []).filter(q => q.id !== x);
-    if (UI.active && UI.active.includes(':B' + x + '_')) UI.active = null;
+    r.beams = (r.beams || []).filter(q => q.id !== x);
+    if (UI.active && UI.active.startsWith('b:' + r.id + ':' + x + ':')) UI.active = null;
+    UI.ssel = null; if (UI.sel && UI.sel.kind === 'beam') UI.sel = null;
     commit(); renderAll(); return;
   }
-  if (k === 'son') { const s = secOf(); if (s) { s[x].on = y === '1'; commit(); renderAll(); } return; }
-  if (k === 'sg') { const s = secOf(); if (s) { s[x].g = !s[x].g; commit(); renderAll(); } return; }
+  if (k === 'bkind') { const bm = (r.beams || []).find(q => q.id === x); if (bm) { bm.kind = y; commit(); renderAll(); } return; }
+  if (k === 'rotRoom') { rotateRoom(r, +x); return; }
+  if (k === 'topClear') { delete r.hE; commit(); renderAll(); return; }
+  if (k === 'secPerp') {
+    const s = secOf(), ln = s && sectionLine(r, s); if (!s) return;
+    if (x === 'L') { const old = s.ang; s.ang = 90; if (!sectionLine(r, s)) { s.ang = old; toast('So trifft der Schnitt keine Wand'); return; } commit(); renderAll(); toast(s.name + ' steht senkrecht auf Wand ' + wallName(r, s.wall)); return; }
+    if (!ln) return;
+    // Schnitt an der Gegenwand neu ansetzen: dort senkrecht, an der Stelle, wo er sie jetzt trifft
+    const w = ln.wallEnd, g = wallGeom(r, w), old = JSON.stringify([s.wall, s.pos, s.ang]);
+    s.wall = w; s.pos = {t: clamp(posOnWall(r, w, ln.E) / g.L, 0.02, 0.98)}; s.ang = 90; delete s.prefRef;
+    if (!sectionLine(r, s)) { [s.wall, s.pos, s.ang] = JSON.parse(old); toast('Von Wand ' + wallName(r, w) + ' aus trifft der Schnitt keine Wand'); return; }
+    P.notes.forEach(nt => { if (nt.sec !== s.id) return; const W = ln.W, fl = q => [W - q[0], q[1]]; if (nt.type === 'text') nt.p = fl(nt.p); else nt.pts = nt.pts.map(fl); });   // Blickrichtung kehrt sich um
+    delete SV[s.id]; commit(); renderAll(); toast(s.name + ' setzt jetzt senkrecht an Wand ' + wallName(r, w) + ' an'); return;
+  }
   if (k === 'sref') {
     const s = secOf(); if (!s) return;
     const ln = sectionLine(r, s);
@@ -486,4 +573,24 @@ async function doAct(a) {
     else if (!s.pos.ref) s.prefRef = x;
     commit(); renderAll(); return;
   }
+}
+
+// Dach teilen: neuer Knick oberhalb des letzten (Schätzwerte, im Schnitt an den Kreisen ziehbar)
+function addKink(r, w) {
+  const rf = ensureRoof(r, w); rf.on = true;
+  const rv = roofVals(r, w), rr = roomRoof(r), last = rv.segs[rv.segs.length - 1];
+  const topZ = isFinite(rr.top) ? rr.top : Math.max(rr.maxZ, last.z0 + 1.2);
+  const z = last.z0 + Math.max(0.3, (topZ - last.z0) * 0.5), a = last.a >= 30 ? Math.max(5, last.a - 20) : Math.min(70, last.a + 20);
+  const k = {id: uid(), z: null, a: null, zE: Math.round(z * 20) / 20, aE: Math.round(a)};
+  rf.kinks.push(k);
+  UI.active = 'rf:' + r.id + ':' + w + ':K' + k.id + '_z';
+  commit(); renderAll(); toast('Knick angelegt: Höhe messen und Neigung darüber eintippen – oder im Schnitt an den Kreisen ziehen.');
+}
+function addDormerKink(r, o) {
+  o.kinks = o.kinks || [];
+  const dv = dormerVals(o), last = dv.segs[dv.segs.length - 1];
+  const k = {id: uid(), z: null, a: null, zE: Math.round((last.z0 + 0.3) * 20) / 20, aE: Math.round(last.a < 20 ? last.a + 15 : last.a - 15)};
+  o.kinks.push(k);
+  UI.active = 'o:' + r.id + ':' + o.id + ':K' + k.id + '_z';
+  commit(); renderAll(); toast('Knick im Gaubendach angelegt: Höhe messen, Neigung darüber eintippen.');
 }

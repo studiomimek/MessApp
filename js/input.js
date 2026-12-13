@@ -9,7 +9,7 @@ const ptrs = new Map();
 let G = null, penSeen = false;
 const cpos = e => { const rc = cv.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
 
-const snapStep = () => V.s > 140 ? 0.05 : 0.1;
+const snapStep = () => curT().s > 140 ? 0.05 : 0.1;
 const snapOn = () => P.settings.snap !== false;
 const snapV = v => Math.round(v / snapStep()) * snapStep();
 const snapPt = w => snapOn() ? (ghostSnapPt(w) || [snapV(w[0]), snapV(w[1])]) : w;
@@ -26,33 +26,80 @@ function noteAt(p) {
   return null;
 }
 function hitPlan(p) {
+  const rh = rotHandle(); if (rh && dist(p, rh.p) < 22) return {room: rh.room, kind: 'rot', what: rh.what, id: rh.id};
+  const ph = photoHitPlan(p); if (ph) return ph;   // [Fotos] Fotos liegen über den Räumen
   const order = planRooms().sort((a, b) => (b.id === UI.room) - (a.id === UI.room));
   let inside = null;
   for (const r of order) {
     const sol = solveRoom(r), S = sol.pts.map(w2s), n = S.length, cur = r.id === UI.room;
     if (cur) for (let i = 0; i < n; i++) if (dist(S[i], p) < 20) return {room: r.id, kind: 'corner', i};
+    // Fenster und Türen vor Gauben: ein Fenster in oder neben der Gaube bleibt antippbar
+    let dorm = null;
     for (const o of r.openings) {
       const sp = openingSpan(r, o), A = w2s(sp.g.at(sp.s0)), B = w2s(sp.g.at(sp.s1)), C = lerp(A, B, .5);
       const inw = sv2(mul(sp.g.n, -1));
-      if (segDist(p, A, B).d < 14 || dist(p, [C[0] + inw[0] * 18, C[1] + inw[1] * 18]) < 16 || (o.type === 'dormer' && segDist(p, w2s(add(sp.g.at(sp.s0 + sp.w / 2), mul(sp.g.n, -0.5))), C).d < 14)) return {room: r.id, kind: 'opening', id: o.id};
+      if (o.type !== 'dormer') { if (segDist(p, A, B).d < 14 || dist(p, [C[0] + inw[0] * 18, C[1] + inw[1] * 18]) < 16) return {room: r.id, kind: 'opening', id: o.id}; }
+      else if (!dorm && (segDist(p, A, B).d < 10 || segDist(p, w2s(add(sp.g.at(sp.s0 + sp.w / 2), mul(sp.g.n, -0.5))), C).d < 14)) dorm = {room: r.id, kind: 'opening', id: o.id};
     }
+    if (dorm) return dorm;
     for (const s of r.sections) { const ln = sectionLine(r, s); if (ln && segDist(p, w2s(ln.S), w2s(ln.E)).d < 12) return {room: r.id, kind: 'section', id: s.id}; }
+    const bh = beamHit(r, p); if (bh) return bh;
     for (const d of r.diags) if (d.a < n && d.b < n && segDist(p, S[d.a], S[d.b]).d < 12) return {room: r.id, kind: 'diag', id: d.id};
-    let bw = -1, bd = 1e9;
+    let bw = -1, bd = 1e9, lbl = false;
     for (let i = 0; i < n; i++) {
       const d = segDist(p, S[i], S[(i + 1) % n]).d;
       // Wandmaß-Beschriftung liegt innen neben der Wand
-      const a = sol.pts[i], b = sol.pts[(i + 1) % n], q = sv2(mul(outN(norm(sub(b, a))), -1)), m = lerp(S[i], S[(i + 1) % n], .5);
+      const a = sol.pts[i], b = sol.pts[(i + 1) % n], q = sv2(mul(outN(norm(sub(b, a))), -1)), m = lerp(S[i], S[(i + 1) % n], freeSpot(r, i, sol.lens[i]));
       const dl = dist(p, [m[0] + q[0] * 17, m[1] + q[1] * 17]);
       const dd = Math.min(d, dl < 22 ? 0 : 1e9);
-      if (dd < bd) { bd = dd; bw = i; }
+      if (dd < bd) { bd = dd; bw = i; lbl = dl < 22; }
     }
-    if (bd < 18) return {room: r.id, kind: 'wall', i: bw};
+    if (bd < 18) return {room: r.id, kind: 'wall', i: bw, lbl};
     if (!inside && pointInPoly(s2w(p), sol.pts)) inside = {room: r.id, kind: 'room'};
   }
   const nt = noteAt(p);
   if (nt) return {kind: 'note', id: nt.id};
   return inside;
+}
+// Pfette im Grundriss: Kanten (strichpunktiert) oder Fläche des Streifens
+function beamHit(r, p) {
+  if (!(r.beams || []).length) return null;
+  const rf = roomRoof(r), w = s2w(p);
+  for (const st of rf.strips) {
+    for (const dd of [st.d0, st.d1]) {
+      const L = stripLine(rf.base, st.inw, st.c + dd);
+      if (segInside(L.a, L.b, rf.base).some(([a, b]) => segDist(p, w2s(a), w2s(b)).d < 9)) return {room: r.id, kind: 'beam', id: st.bm.id};
+    }
+    const d = dot(w, st.inw) - st.c;
+    if (d >= st.d0 && d <= st.d1 && pointInPoly(w, rf.base)) return {room: r.id, kind: 'beam', id: st.bm.id};
+  }
+  return null;
+}
+// Ist das getroffene Element schon gewählt? Nur dann lässt es sich ziehen (erst antippen, dann ziehen).
+function hitIsSelected(h) {
+  const s = UI.sel;
+  if (h.kind === 'note') return UI.note === h.id;
+  if (h.kind === 'rot') return true;
+  if (h.room !== UI.room || !s) return false;
+  const r = roomById(h.room), n = r.sketch.length;
+  if (h.kind === 'corner') return (s.kind === 'corner' && s.i === h.i) || (s.kind === 'wall' && (s.i === h.i || (s.i + 1) % n === h.i)) || s.kind === 'room';
+  if (h.kind === 'wall') return s.kind === 'wall' && s.i === h.i;
+  if (h.kind === 'room') return s.kind === 'room';
+  return s.kind === h.kind && s.id === h.id;
+}
+// Drehgriff am gewählten Raum bzw. Schnitt
+function rotHandle() {
+  if (UI.view !== 'plan' || UI.tool !== 'select' || !UI.sel) return null;
+  const r = roomById(UI.room); if (!r || r.hidden || r.floor !== UI.floor) return null;
+  if (UI.sel.kind === 'section') {
+    const s = r.sections.find(x => x.id === UI.sel.id), ln = s && sectionLine(r, s); if (!ln) return null;
+    const B = w2s(ln.E), u = sv2(ln.u); return {what: 'section', room: r.id, id: s.id, p: [B[0] + u[0] * 44, B[1] + u[1] * 44], c: B};
+  }
+  if (UI.sel.kind === 'room') {
+    const pts = solveRoom(r).pts, S = pts.map(w2s), c = w2s(polyCentroid(pts)), ymin = Math.min(...S.map(q => q[1]));
+    return {what: 'room', room: r.id, p: [c[0], ymin - 34], c};
+  }
+  return null;
 }
 function nearestWall(p, maxPx) {
   let best = null;
@@ -80,30 +127,38 @@ cv.addEventListener('pointerdown', e => {
   if (actx && actx.state === 'suspended') actx.resume();
   const p = cpos(e);
   ptrs.set(e.pointerId, p);
+  if (QE.path) closeQE();
   if (ptrs.size === 2) {
-    if (TOOLSTATE && ['stroke', 'rect', 'section', 'note'].includes(TOOLSTATE.kind)) TOOLSTATE = null;
-    if (G && /^drag/.test(G.kind)) { commit(); }
+    if (TOOLSTATE && ['stroke', 'rect', 'section', 'note', 'nbox'].includes(TOOLSTATE.kind)) TOOLSTATE = null;
+    if (G && /^drag|^rot/.test(G.kind)) { commit(); }
     const [a, b] = [...ptrs.values()];
     G = {kind: 'pinch', d0: Math.max(dist(a, b), 10), m0: lerp(a, b, .5), V0: {...V}, cam: {dist: CAM.dist, t: CAM.t.slice()}, sv: UI.view.startsWith('sec:') && SV[UI.view.slice(4)] ? {...SV[UI.view.slice(4)]} : null};
     draw(); return;
   }
   if (ptrs.size > 2) return;
   G = {kind: 'press', p0: p, moved: false, type: e.pointerType};
-  if (UI.view.startsWith('sec:')) G.sh = secHandles.reduce((best, h) => { const d = dist([h.x, h.y], p); return d < 22 && (!best || d < dist([best.x, best.y], p)) ? h : best; }, null);
-  if (UI.view !== 'plan') return;
+  if (UI.view === '3d') return;
+  const sec = UI.view.startsWith('sec:');
+  if (sec) G.sh = secHandles.reduce((best, h) => { const d = dist([h.x, h.y], p); return d < 24 && (!best || d < dist([best.x, best.y], p)) ? h : best; }, null);
   const fingerPans = e.pointerType === 'touch' && penSeen;
-  if (UI.tool === 'select') G.hit = hitPlan(p);
-  else if (UI.tool === 'movefloor' && e.button === 0) {
+  if (UI.tool === 'select') { if (sec) { const nt = noteAt(p); G.hit = nt ? {kind: 'note', id: nt.id} : null; } else G.hit = hitPlan(p); }
+  else if (UI.tool === 'movefloor' && !sec && e.button === 0) {
     G = {kind: 'dragFloor', p0: p, w0: s2w(p), moved: false,
       rooms: P.rooms.filter(r => r.floor === UI.floor && !r.dock).map(r => { rebaseSketch(r); return {r, base: r.sketch.map(q => q.slice())}; }),
-      notes: floorNotes().map(nt => ({nt, base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())}))};
+      notes: floorNotes().map(nt => ({nt, base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())})),
+      photos: floorPhotos().filter(ph => !ph.room || !roomById(ph.room)).map(ph => ({ph, base: photoCenter(ph).slice()}))};   // [Fotos] lose Fotos wandern mit
   }
   else if (UI.tool === 'note' && UI.noteMode === 'text') { /* Tippen legt Text an (onTap) */ }
+  else if (UI.tool === 'note' && UI.noteMode === 'box' && !fingerPans && e.button === 0) {
+    const bb = notesSelBox();
+    if (bb && p[0] > bb[0] - 12 && p[0] < bb[2] + 12 && p[1] > bb[1] - 12 && p[1] < bb[3] + 12) G = {kind: 'dragNotes', p0: p, w0: s2w(p), list: notesBase(UI.notesSel)};
+    else { TOOLSTATE = {kind: 'nbox', a: s2w(p), b: s2w(p)}; G.kind = 'tool'; }
+  }
   else if (UI.tool === 'note' && !fingerPans && e.button === 0) {
     if (UI.noteMode === 'erase') { G.kind = 'erase'; eraseAt(p); }
     else { TOOLSTATE = {kind: 'note', pts: [s2w(p)]}; G.kind = 'tool'; }
   }
-  else if (['sketch', 'rect', 'section'].includes(UI.tool) && !fingerPans && e.button === 0) {
+  else if (!sec && ['sketch', 'rect', 'section'].includes(UI.tool) && !fingerPans && e.button === 0) {
     const w = s2w(p);
     TOOLSTATE = UI.tool === 'sketch' ? {kind: 'stroke', pts: [w]} : {kind: UI.tool, a: snapPt(w), b: null};
     G.kind = 'tool';
@@ -126,53 +181,67 @@ cv.addEventListener('pointermove', e => {
     G.rooms.forEach(x => { x.r.sketch = x.base.map(q => add(q, d)); solveCache.delete(x.r.id); });
     P.rooms.filter(r => r.floor === UI.floor && r.dock).forEach(r => solveCache.delete(r.id));
     G.notes.forEach(x => { if (x.nt.type === 'text') x.nt.p = add(x.base, d); else x.nt.pts = x.base.map(q => add(q, d)); });
+    (G.photos || []).forEach(x => setPhotoCenter(x.ph, add(x.base, d)));   // [Fotos]
     draw(); return;
   }
   if (G.kind === 'tool') {
     const w = s2w(p);
     if (TOOLSTATE.kind === 'stroke' || TOOLSTATE.kind === 'note') { if (dist(w2s(TOOLSTATE.pts[TOOLSTATE.pts.length - 1]), p) > 2) TOOLSTATE.pts.push(w); }
+    else if (TOOLSTATE.kind === 'nbox') TOOLSTATE.b = w;
     else TOOLSTATE.b = TOOLSTATE.kind === 'section' ? snapSectionEnd(TOOLSTATE.a, w) : snapPt(w);
     draw(); return;
   }
   if (G.kind === 'press') {
     if (dist(p, G.p0) < 7) return;
     G.moved = true;
-    const h = G.hit;
+    const h = G.hit, sel = h && UI.tool === 'select' && hitIsSelected(h);
+    const pan = () => { G = {kind: 'pan', p0: G.p0, V0: {...V}}; };
     if (UI.view === 'plan') {
-      if (UI.tool === 'select' && h && h.kind === 'corner') startVertexDrag(roomById(h.room), h.i);
-      else if (UI.tool === 'select' && h && h.kind === 'note') {
-        const nt = P.notes.find(x => x.id === h.id); UI.note = nt.id; UI.sel = null;
+      if (UI.tool === 'select' && h && h.kind === 'photo') G = startPhotoDrag(h, G.p0);   // [Fotos] erst wählen, dann ziehen
+      else if (sel && h.kind === 'rot') {
+        const r = roomById(h.room);
+        if (h.what === 'room') {
+          if (r.dock) { toast('Angedockter Raum: er dreht sich mit dem Nachbarraum'); pan(); }
+          else { rebaseSketch(r); const c = polyCentroid(r.sketch); G = {kind: 'rotRoom', room: r.id, c, a0: vang(sub(s2w(G.p0), c)), base: r.sketch.map(q => q.slice())}; }
+        } else G = {kind: 'rotSection', room: r.id, id: h.id};
+      }
+      else if (sel && h.kind === 'corner') startVertexDrag(roomById(h.room), h.i);
+      else if (sel && h.kind === 'note') {
+        const nt = P.notes.find(x => x.id === h.id);
         G = {kind: 'dragNote', nt, w0: s2w(G.p0), base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())};
-        renderPanel();
       }
-      else if (UI.tool === 'select' && h && h.kind === 'opening') {
+      else if (sel && h.kind === 'opening') {
         const r = roomById(h.room), o = r.openings.find(x => x.id === h.id), sp = openingSpan(r, o);
-        if (sp.locked) { toast('Lage ist gemessen (🔒). Zum Verschieben den Abstand löschen.'); G = {kind: 'pan', p0: G.p0, V0: {...V}}; }
+        if (sp.locked) { toast('Lage ist gemessen (🔒). Zum Verschieben den Abstand löschen.'); pan(); }
         else G = {kind: 'dragOpening', room: r.id, id: o.id, off: (sp.s0 + sp.w / 2) - dot(sub(s2w(G.p0), sp.g.a), sp.g.d)};
-        UI.room = r.id; UI.sel = {kind: 'opening', id: o.id};
       }
-      else if (UI.tool === 'select' && h && h.kind === 'section') {
+      else if (sel && h.kind === 'section') {
         const r = roomById(h.room), s = r.sections.find(x => x.id === h.id), ln = sectionLine(r, s);
-        if (s.pos.ref && mv(s.pos.d) != null) { toast('Lage des Schnitts ist gemessen (🔒).'); G = {kind: 'pan', p0: G.p0, V0: {...V}}; }
+        if (s.pos.ref && mv(s.pos.d) != null) { toast('Lage des Schnitts ist gemessen (🔒).'); pan(); }
         else G = {kind: 'dragSection', room: r.id, id: s.id, off: ln.pos - dot(sub(s2w(G.p0), ln.g.a), ln.g.d)};
-        UI.room = r.id; UI.sel = {kind: 'section', id: s.id};
       }
-      else if (UI.tool === 'select' && h && h.kind === 'wall') {
+      else if (sel && h.kind === 'beam') {
+        const r = roomById(h.room), bm = r.beams.find(x => x.id === h.id);
+        if (mv(bm.x) != null) { toast('Abstand der Pfette ist gemessen. Zum Verschieben den Wert löschen.'); pan(); }
+        else G = {kind: 'dragBeam', room: r.id, id: bm.id, w0: s2w(G.p0), x0: beamVals(bm).x, inw: wallFrame(r, bm.wall).inw};
+      }
+      else if (sel && h.kind === 'wall') {
         const r = roomById(h.room), n = r.walls.length, i = h.i;
-        rebaseSketch(r); UI.room = r.id; UI.sel = {kind: 'wall', i};
+        rebaseSketch(r);
         const fixed = [(i - 1 + n) % n, (i + 1) % n].filter(j => mv(r.walls[j].len) != null);
         if (fixed.length) toast('Hinweis: Wand ' + fixed.map(j => wallName(r, j)).join(' und ') + ' hat ein festes Maß – die Wand bleibt deshalb wo sie ist. Schloss lösen zum Verschieben.');
         G = {kind: 'dragWall', room: r.id, i, w0: s2w(G.p0), base: r.sketch.map(q => q.slice())};
       }
-      else if (UI.tool === 'select' && h && h.kind === 'room' && h.room === UI.room && roomById(h.room).dock) {
+      else if (sel && h.kind === 'room' && roomById(h.room).dock) {
         const r = roomById(h.room);
-        if (dockAnchor(r)) { toast('Lage ist über die gemeinsame Tür festgelegt'); G = {kind: 'pan', p0: G.p0, V0: {...V}}; }
+        if (dockAnchor(r)) { toast('Lage ist über die gemeinsame Tür festgelegt'); pan(); }
         else { const pl = dockPlacement(r, solveLocal(r)); G = {kind: 'dragDock', room: r.id, w0: s2w(G.p0), e0: r.dock.e || 0, dp: pl ? pl.dp : [1, 0]}; }
       }
-      else if (UI.tool === 'select' && h && h.kind === 'room' && h.room === UI.room) { const r = roomById(h.room); rebaseSketch(r); G = {kind: 'dragRoom', room: r.id, w0: s2w(G.p0), base: r.sketch.map(q => q.slice())}; }
-      else G = {kind: 'pan', p0: G.p0, V0: {...V}};
+      else if (sel && h.kind === 'room') { const r = roomById(h.room); rebaseSketch(r); G = {kind: 'dragRoom', room: r.id, w0: s2w(G.p0), base: r.sketch.map(q => q.slice())}; }
+      else pan();
     } else if (UI.view === '3d') G = {kind: 'orbit', p0: G.p0, yaw0: CAM.yaw, pitch0: CAM.pitch};
     else if (G.sh) G = {kind: 'dragSec', h: G.sh, p0: G.p0};
+    else if (sel && h.kind === 'note') { const nt = P.notes.find(x => x.id === h.id); G = {kind: 'dragNote', nt, w0: s2w(G.p0), base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())}; }
     else { const T = SV[UI.view.slice(4)]; G = {kind: 'panSec', p0: G.p0, T0: T ? {...T} : null}; }
   }
   const dx = p[0] - (G.p0 ? G.p0[0] : 0), dy = p[1] - (G.p0 ? G.p0[1] : 0);
@@ -186,7 +255,13 @@ cv.addEventListener('pointermove', e => {
     if (G.nt.type === 'text') G.nt.p = add(G.base, d); else G.nt.pts = G.base.map(q => add(q, d));
     draw();
   }
+  else if (G.kind === 'dragNotes') {
+    let d = sub(s2w(p), G.w0); if (snapOn()) d = [snapV(d[0]), snapV(d[1])];
+    G.list.forEach(x => { if (x.nt.type === 'text') x.nt.p = add(x.base, d); else x.nt.pts = x.base.map(q => add(q, d)); });
+    draw();
+  }
   else if (G.kind === 'dragWall') dragWall(p);
+  else if (G.kind === 'dragPhoto') photoDragMove(p);   // [Fotos]
   else if (G.kind === 'dragDock') {
     const r = roomById(G.room); let e = G.e0 + dot(sub(s2w(p), G.w0), G.dp);
     if (snapOn()) e = Math.round(e / 0.05) * 0.05;
@@ -203,24 +278,34 @@ cv.addEventListener('pointermove', e => {
     let v = dot(sub(s2w(p), g.a), g.d) + G.off; if (snapOn()) v = Math.round(v / 0.05) * 0.05;
     s.pos = {t: clamp(v / g.L, 0.01, 0.99)}; draw();
   }
+  else if (G.kind === 'dragBeam') {
+    const r = roomById(G.room), bm = r.beams.find(x => x.id === G.id);
+    let x = G.x0 + dot(sub(s2w(p), G.w0), G.inw); if (snapOn()) x = Math.round(x * 20) / 20;
+    bm.xE = Math.round(clamp(x, 0, 30) * 1000) / 1000;
+    G.lbl = {p: s2w(p), t: beamName(r, bm) + ': Abstand ≈' + fmt(bm.xE, 2) + ' m'}; draw();
+  }
   else if (G.kind === 'dragRoom') {
     const r = roomById(G.room); let d = sub(s2w(p), G.w0);
     if (snapOn()) d = ghostSnapMove(G.base, d) || [snapV(d[0]), snapV(d[1])];
     r.sketch = G.base.map(q => [q[0] + d[0], q[1] + d[1]]); solveCache.delete(r.id); draw();
   }
+  else if (G.kind === 'rotRoom') rotRoomDrag(p);
+  else if (G.kind === 'rotSection') rotSectionDrag(p);
 }, {passive: false});
 function endPointer(e, cancel) {
   const p = cpos(e);
   ptrs.delete(e.pointerId);
+  ghostMark = null;
   if (!G) return;
-  if (G.kind === 'pinch') { if (!ptrs.size) G = null; else { const q = [...ptrs.values()][0]; G = {kind: 'press', p0: q, moved: true}; G = UI.view === 'plan' ? {kind: 'pan', p0: q, V0: {...V}} : null; } return; }
+  if (G.kind === 'pinch') { if (!ptrs.size) G = null; else { const q = [...ptrs.values()][0]; G = UI.view === 'plan' ? {kind: 'pan', p0: q, V0: {...V}} : null; } return; }
   const g = G; G = null;
   if (g.kind === 'tool') { if (cancel) { TOOLSTATE = null; draw(); } else finishTool(); return; }
   if (g.kind === 'erase') { if (g.erased) commit(); TOOLSTATE = null; draw(); return; }
   if (g.kind === 'dragFloor') { if (g.moved) { commit(); renderAll(); } return; }
   if (g.kind === 'press' && !g.moved && !cancel) { onTap(g.p0, g.hit); return; }
   if (g.kind === 'dragVertex') endVertexDrag(g);
-  if (/^drag/.test(g.kind)) { commit(); renderAll(); }
+  if (g.kind === 'rotRoom') { const r = roomById(g.room); if (r) { r.sketch = r.sketch.map(q => [Math.round(q[0] * 1e4) / 1e4, Math.round(q[1] * 1e4) / 1e4]); solveCache.delete(r.id); } }
+  if (/^drag|^rot/.test(g.kind)) { commit(); renderAll(); }
 }
 cv.addEventListener('pointerup', e => endPointer(e, false));
 cv.addEventListener('pointercancel', e => endPointer(e, true));
@@ -333,61 +418,96 @@ function dragVertex(p) {
   G.lbl = {p: S[i], t: wallName(r, (i - 1 + n) % n) + ' ' + fmt(dist(pv, S[i]), 2) + ' · ' + wallName(r, i) + ' ' + fmt(dist(S[i], nx), 2)};
   solveCache.delete(r.id); draw();
 }
-// Fang auf das halbtransparent eingeblendete Geschoss: Ecken, sonst Wände
+// Fang auf das halbtransparent eingeblendete Geschoss: Ecken, sonst Wände (Treffer wird kurz markiert)
+let ghostMark = null;
 function ghostOn() { return !!UI.overlay && snapOn() && P.settings.snapGhost !== false; }
 function ghostGeo() {
   return P.rooms.filter(r => r.floor === UI.overlay && !r.hidden).map(r => solveRoom(r).pts);
 }
 function ghostSnapPt(w, px) {
   if (!ghostOn()) return null;
-  const tolC = (px || 14) / V.s, tolW = 9 / V.s;
+  const tolC = (px || 20) / V.s, tolW = 12 / V.s;
   let best = null, bd = tolC;
   ghostGeo().forEach(pts => pts.forEach(q => { const d = dist(q, w); if (d < bd) { bd = d; best = q.slice(); } }));
-  if (best) return best;
-  bd = tolW;
-  ghostGeo().forEach(pts => pts.forEach((a, k) => { const b = pts[(k + 1) % pts.length], sd = segDist(w, a, b); if (sd.d < bd) { bd = sd.d; best = sd.p || lerp(a, b, clamp(sd.t, 0, 1)); } }));
+  if (!best) {
+    bd = tolW;
+    ghostGeo().forEach(pts => pts.forEach((a, k) => { const b = pts[(k + 1) % pts.length], sd = segDist(w, a, b); if (sd.d < bd) { bd = sd.d; best = lerp(a, b, clamp(sd.t, 0, 1)); } }));
+  }
+  if (best) ghostMark = best.slice();
   return best;
 }
-// Verschiebung d so anpassen, dass eine bewegte Ecke genau auf einer Ecke des eingeblendeten Geschosses landet
+// Verschiebung d so anpassen, dass eine bewegte Ecke auf einer Ecke (sonst Wand) des eingeblendeten Geschosses landet
 function ghostSnapMove(base, d) {
   if (!ghostOn()) return null;
-  const tol = 14 / V.s, G2 = ghostGeo().flat();
-  let best = null, bd = tol;
-  base.forEach(q => { const m = add(q, d); G2.forEach(g => { const e = dist(m, g); if (e < bd) { bd = e; best = sub(g, q); } }); });
+  const tol = 20 / V.s, geo = ghostGeo(), G2 = geo.flat();
+  let best = null, bd = tol, mk = null;
+  base.forEach(q => { const m = add(q, d); G2.forEach(g => { const e = dist(m, g); if (e < bd) { bd = e; best = sub(g, q); mk = g; } }); });
+  if (!best) {
+    bd = 12 / V.s;
+    base.forEach(q => { const m = add(q, d); geo.forEach(pts => pts.forEach((a, k) => { const b = pts[(k + 1) % pts.length], sd = segDist(m, a, b); if (sd.d < bd && sd.t > 0 && sd.t < 1) { bd = sd.d; const f = lerp(a, b, sd.t); best = add(d, sub(f, m)); mk = f; } })); });
+  }
+  if (mk) ghostMark = mk.slice();
   return best;
 }
-// Schnitt bearbeiten: Kniestock, Neigung, Decke und Gaube direkt im Schnittbild ziehen (setzt Schätzwerte, Messwerte bleiben)
+// Schnitt bearbeiten: Werte des gewählten Bauteils an den Kreisen ziehen (setzt Schätzwerte, Messwerte bleiben)
 function dragSec(p) {
   const f = findSection(UI.view.slice(4)); if (!f) return;
-  const {r, s} = f, T = SV[s.id], h = G.h; if (!T) return;
-  const x = (p[0] - T.ox) / T.s, z = (T.oy - p[1]) / T.s;
-  const snapL = v => snapOn() ? Math.round(v / 0.05) * 5 / 100 : Math.round(v * 1000) / 1000;
+  const {r} = f, T = SV[f.s.id], h = G.h; if (!T) return;
+  const t = (p[0] - T.ox) / T.s, z = (T.oy - p[1]) / T.s;
+  const snapL = v => snapOn() ? Math.round(v * 20) / 20 : Math.round(v * 1000) / 1000;
   const snapA = v => snapOn() ? Math.round(v) : Math.round(v * 10) / 10;
-  const o = h.dormer ? r.openings.find(q => q.id === h.dormer) : null, side = h.side && s[h.side];
+  const dOf = tt => h.wa.dS + h.wa.k * tt;
+  const o = h.dormer ? r.openings.find(q => q.id === h.dormer) : null;
   let txt = '';
-  if (h.kind === 'hk') { side.hkE = clamp(snapL(z), 0, 6); txt = 'Kniestock ≈' + fmtM(side.hkE); }
-  else if (h.kind === 'top') { s.topE = clamp(snapL(z), 0.5, 10); txt = 'Decke ≈' + fmtM(s.topE); }
-  else if (h.kind === 'gh') { const v = clamp(snapL(z), 0.3, 6); if (o) o.ghE = v; else side.ghE = v; txt = 'Gaubenwand ≈' + fmtM(v); }
-  else if (h.kind === 'bm' || h.kind === 'bb') {
-    const bm = (s.beams || []).find(q => q.id === h.bid); if (!bm) return;
-    const x0w = (G.p0[0] - T.ox) / T.s, z0w = (T.oy - G.p0[1]) / T.s, b = h.xb - h.xa;
-    if (h.kind === 'bm') {
-      if (mv(bm.z) == null) bm.zE = clamp(snapL(h.z + z - z0w), 0.3, 8);
-      if (mv(bm.x) == null) { const xa = clamp(h.xa + x - x0w, 0.02, h.W - b - 0.02); bm.xE = clamp(snapL(bm.side === 'R' ? h.W - xa - b : xa), 0.02, h.W); }
-      const sp = beamSpan(bm, h.W);
-      txt = beamName(s, bm) + ' UK ≈' + fmtM(sp.z) + ' · Abstand ≈' + fmtM(bm.side === 'R' ? h.W - sp.xb : sp.xa);
-    } else {
-      bm.bE = clamp(snapL(b + (x - x0w) * (bm.side === 'R' ? -1 : 1)), 0.04, 1.5);
-      txt = beamName(s, bm) + ' Breite ≈' + fmtM(bm.bE);
-    }
-  }
+  if (h.kind === 'hk') { const rf = ensureRoof(r, h.wall); rf.hkE = clamp(snapL(z), 0, 6); txt = 'Kniestock ≈' + fmtM(rf.hkE); }
+  else if (h.kind === 'gh' && o) { o.ghE = clamp(snapL(z), 0.3, 6); txt = 'Gaubenwand ≈' + fmtM(o.ghE); }
+  else if (h.kind === 'top') { r.hE = clamp(snapL(z), 0.5, 10); txt = 'Decke ≈' + fmtM(r.hE); }
+  else if (h.kind === 'kz') { h.kink.zE = clamp(snapL(z), h.zMin + 0.05, 12); txt = 'Knick ≈' + fmtM(h.kink.zE); }
   else if (h.kind === 'a' || h.kind === 'ga') {
-    const dx = Math.max(1e-3, (x - h.px) * h.dir), v0 = Math.atan2(z - h.pz, dx) / DEG;
-    const v = h.kind === 'a' ? clamp(snapA(v0), 3, 85) : clamp(snapA(v0), 0, 45);
-    if (h.kind === 'a') side.aE = v; else if (o) o.gaE = v; else side.gaE = v;
-    txt = (h.kind === 'a' ? 'Neigung ≈' : 'Gaubendach ≈') + fmtA(v) + '°';
+    const dd = dOf(t) - h.d0; if (dd < 0.02) return;
+    const v0 = Math.atan2(z - h.z0, dd) / DEG, flat = h.kind === 'ga' || (h.kink && o);
+    const v = clamp(snapA(v0), flat ? 0 : 3, 85);
+    if (h.kink) h.kink.aE = v;
+    else if (h.kind === 'a') ensureRoof(r, h.wall).aE = v;
+    else if (o) o.gaE = v;
+    txt = (h.kind === 'ga' && !h.kink ? 'Gaubendach ≈' : 'Neigung ≈') + fmtA(v) + '°';
+  }
+  else if (h.kind === 'bm' || h.kind === 'bb') {
+    const bm = h.bm, z0w = (T.oy - G.p0[1]) / T.s, t0w = (G.p0[0] - T.ox) / T.s, dd = Math.abs(h.wa.k) > 0.05 ? dOf(t) - dOf(t0w) : 0;
+    if (h.kind === 'bm') {
+      if (mv(bm.z) == null) bm.zE = clamp(snapL(h.bv.z + z - z0w), 0.3, 10);
+      if (mv(bm.x) == null && dd) bm.xE = clamp(snapL(h.bv.x + dd), 0, 30);
+      const bv = beamVals(bm); txt = beamName(r, bm) + ' UK ≈' + fmtM(bv.z) + ' · Abstand ≈' + fmtM(bv.x);
+    } else { bm.bE = clamp(snapL(h.bv.b + dd), 0.04, 2); txt = beamName(r, bm) + ' Breite ≈' + fmtM(bm.bE); }
   }
   G.lbl = txt; G.lp = p; draw();
+}
+// Raum um seinen Schwerpunkt drehen (Fang: 15°-Schritte, sonst 1°)
+function rotRoomDrag(p) {
+  const r = roomById(G.room); if (!r) return;
+  let a = wrapPi(vang(sub(s2w(p), G.c)) - G.a0) / DEG;
+  if (snapOn()) { const s15 = Math.round(a / 15) * 15; a = Math.abs(a - s15) < 3 ? s15 : Math.round(a); } else a = Math.round(a * 10) / 10;
+  r.sketch = G.base.map(q => add(G.c, rot(sub(q, G.c), a * DEG)));
+  solveCache.delete(r.id); P.rooms.filter(c => c.dock).forEach(c => solveCache.delete(c.id));
+  G.lbl = {p: G.c, t: 'Drehung ' + fmt(a, Number.isInteger(a) ? 0 : 1) + '°'}; draw();
+}
+// Schnittlinie um ihren Startpunkt drehen; rastet bei 90°/45° zur Startwand und senkrecht zu jeder anderen Wand ein
+function rotSectionDrag(p) {
+  const r = roomById(G.room), s = r && r.sections.find(x => x.id === G.id); if (!s) return;
+  const ln = sectionLine(r, s), g = ln ? ln.g : wallGeom(r, s.wall), S = ln ? ln.S : g.at(g.L / 2);
+  let rel = wrapPi(vang(sub(s2w(p), S)) - vang(g.d)) / DEG; if (rel < 0) rel += 180;
+  rel = clamp(rel, 3, 177);
+  let txt = '';
+  if (snapOn()) {
+    const cand = [[90, ''], [45, ''], [135, '']];
+    const a0 = s.ang;   // nur Wände, die der Schnitt mit diesem Winkel auch trifft
+    r.walls.forEach((w, j) => { if (j === s.wall) return; const gj = wallGeom(r, j); let a = wrapPi(vang(gj.n) - vang(g.d)) / DEG; if (!(a > 3 && a < 177)) return; s.ang = a; const l2 = sectionLine(r, s); if (l2 && l2.wallEnd === j) cand.push([a, ' · senkrecht zu Wand ' + wallName(r, j)]); });
+    s.ang = a0;
+    const best = cand.reduce((m, c) => Math.abs(c[0] - rel) < Math.abs(m[0] - rel) ? c : m);
+    if (Math.abs(best[0] - rel) < 4) { rel = best[0]; txt = best[1]; } else rel = Math.round(rel);
+  }
+  s.ang = Math.round(rel * 10) / 10;
+  G.lbl = {p: S, t: s.name + ': ' + fmt(s.ang, 1) + '° zu Wand ' + wallName(r, s.wall) + txt}; draw();
 }
 function snapCorner(w) {
   if (!snapOn()) return w;
@@ -432,8 +552,16 @@ function sectionHit(r, a, b) {
 function dragWall(p) {
   const r = roomById(G.room), B = G.base, n = B.length, i = G.i, j = (i + 1) % n;
   const a = B[i], b = B[j], d = norm(sub(b, a)), nn = outN(d);
-  let off = dot(sub(s2w(p), G.w0), nn);
-  if (snapOn()) off = snapV(off);
+  let off = dot(sub(s2w(p), G.w0), nn), snapped = false;
+  if (ghostOn()) {   // Wand auf eine parallele Wand oder Ecke des eingeblendeten Geschosses legen
+    let bd = 16 / V.s, best = null, mk = null;
+    ghostGeo().forEach(pts => pts.forEach((q, k) => {
+      const q2 = pts[(k + 1) % pts.length], dq = norm(sub(q2, q));
+      [q].concat(Math.abs(cross(d, dq)) < 0.03 ? [lerp(q, q2, .5)] : []).forEach(c => { const o2 = dot(sub(c, a), nn); if (Math.abs(o2 - off) < bd) { bd = Math.abs(o2 - off); best = o2; mk = c; } });
+    }));
+    if (best != null) { off = best; snapped = true; ghostMark = mk.slice(); }
+  }
+  if (!snapped && snapOn()) off = snapV(off);
   const a2 = add(a, mul(nn, off)), b2 = add(b, mul(nn, off));
   const pa = B[(i - 1 + n) % n], nb = B[(j + 1) % n];
   const da = norm(sub(a, pa)), db = norm(sub(nb, b));
@@ -450,21 +578,47 @@ function textHit(nt, p) {
   const w = Math.max(...lines.map(l => ctx.measureText(l).width)), h = lines.length * (sz + 4);
   return p[0] >= q[0] - 6 && p[0] <= q[0] + w + 6 && p[1] >= q[1] - 6 && p[1] <= q[1] + h + 6;
 }
+// neue Notiz gehört zum Geschoss, im Schnitt zusätzlich zum Schnitt (Koordinaten im Schnittbild)
+const noteBase = () => UI.view.startsWith('sec:') ? {floor: UI.floor, sec: UI.view.slice(4)} : {floor: UI.floor};
 async function textNoteAt(p) {
   const hit = floorNotes().find(nt => nt.type === 'text' && textHit(nt, p));
   const txt = await askText(hit ? 'Text ändern (leer = löschen)' : 'Text für die Notiz', hit ? hit.text : '');
   if (txt === null) return;
   if (hit) { if (txt.trim()) hit.text = txt; else P.notes = P.notes.filter(x => x !== hit); }
-  else if (txt.trim()) P.notes.push({id: uid(), type: 'text', floor: UI.floor, p: s2w(p), text: txt, size: 15});
+  else if (txt.trim()) P.notes.push(Object.assign({id: uid(), type: 'text'}, noteBase(), {p: s2w(p), text: txt, size: 15}));
   commit(); renderActbar(); draw();
 }
 function eraseAt(p) {
-  const before = P.notes.length;
+  const before = P.notes.length, ids = new Set(floorNotes().map(n => n.id));
   P.notes = P.notes.filter(nt => {
-    if ((nt.floor || P.floors[0].id) !== UI.floor) return true;
+    if (!ids.has(nt.id)) return true;
     if (nt.type === 'text') return !textHit(nt, p);
     const S = nt.pts.map(w2s); for (let k = 0; k < S.length - 1; k++) if (segDist(p, S[k], S[k + 1]).d < 12) return false; return S.length !== 1 || dist(S[0], p) > 12; });
   if (P.notes.length !== before) { if (G) G.erased = true; draw(); }
+}
+// Mehrere Notizen: Auswahlrechteck (Bildschirm-Rahmen der gewählten) und Ausgangslage zum Verschieben
+function noteBox(nt) {
+  if (nt.type === 'text') {
+    const q = w2s(nt.p), sz = nt.size || 15, lines = String(nt.text || '').split('\n');
+    ctx.font = '600 ' + sz + 'px -apple-system, Segoe UI, sans-serif';
+    const w = Math.max(...lines.map(l => ctx.measureText(l).width));
+    return [q[0], q[1], q[0] + w, q[1] + lines.length * (sz + 4)];
+  }
+  const S = (nt.pts || []).map(w2s);
+  return [Math.min(...S.map(q => q[0])), Math.min(...S.map(q => q[1])), Math.max(...S.map(q => q[0])), Math.max(...S.map(q => q[1]))];
+}
+function notesSelBox() {
+  const ns = floorNotes().filter(n => (UI.notesSel || []).includes(n.id)); if (!ns.length) return null;
+  const bs = ns.map(noteBox);
+  return [Math.min(...bs.map(b => b[0])), Math.min(...bs.map(b => b[1])), Math.max(...bs.map(b => b[2])), Math.max(...bs.map(b => b[3]))];
+}
+const notesBase = ids => floorNotes().filter(n => ids.includes(n.id)).map(nt => ({nt, base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())}));
+function finishNoteBox(T) {
+  const a = w2s(T.a), b = w2s(T.b), x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  if (x1 - x0 < 6 && y1 - y0 < 6) { UI.notesSel = []; renderActbar(); draw(); return; }
+  UI.notesSel = floorNotes().filter(nt => { const bb = noteBox(nt); return bb[0] >= x0 && bb[2] <= x1 && bb[1] >= y0 && bb[3] <= y1; }).map(n => n.id);
+  toast(UI.notesSel.length ? UI.notesSel.length + ' Notiz' + (UI.notesSel.length > 1 ? 'en' : '') + ' gewählt: im Rahmen ziehen zum Verschieben' : 'Keine Notiz ganz im Rechteck');
+  renderActbar(); draw();
 }
 function finishCorners() {
   const T = TOOLSTATE; TOOLSTATE = null;
@@ -480,21 +634,23 @@ function finishTool() {
   if (!T) return;
   if (T.kind === 'stroke') {
     if (T.pts.length < 5) { draw(); return; }
-    const sk = straighten(T.pts, 14 / V.s, 28 / V.s);
+    let sk = straighten(T.pts, 14 / V.s, 28 / V.s);
     if (!sk || Math.abs(polyArea(sk)) < 0.5) { toast('Kein Raum erkannt: Umriss geschlossen und mit deutlichen Ecken zeichnen'); draw(); return; }
+    if (ghostOn()) sk = sk.map(q => ghostSnapPt(q, 24) || q);   // Ecken auf das eingeblendete Geschoss
     addRoom(sk); return;
   }
   if (T.kind === 'rect' && T.b) {
     const x0 = Math.min(T.a[0], T.b[0]), x1 = Math.max(T.a[0], T.b[0]), y0 = Math.min(T.a[1], T.b[1]), y1 = Math.max(T.a[1], T.b[1]);
     if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { draw(); return; }
-    const R = v => Math.round(v * 100) / 100;
+    const R = v => Math.round(v * 1000) / 1000;
     addRoom([[R(x0), R(y0)], [R(x1), R(y0)], [R(x1), R(y1)], [R(x0), R(y1)]]); return;
   }
   if (T.kind === 'section' && T.b) { finishSection(T.a, T.b); return; }
+  if (T.kind === 'nbox') { finishNoteBox(T); return; }
   if (T.kind === 'note') {
     if (T.pts.length < 2) { draw(); return; }
-    const pts = rdp(T.pts, 0.8 / V.s).map(q => [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000]);
-    P.notes.push({id: uid(), floor: UI.floor, pts}); commit(); renderActbar(); draw(); return;
+    const pts = rdp(T.pts, 0.8 / curT().s).map(q => [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000]);
+    P.notes.push(Object.assign({id: uid()}, noteBase(), {pts})); commit(); renderActbar(); draw(); return;
   }
   draw();
 }
@@ -513,7 +669,7 @@ function finishSection(a, b) {
 function onTap(p, hit) {
   if (UI.view === 'plan') {
     const t = UI.tool;
-    if (t === 'select') return tapSelect(hit);
+    if (t === 'select') return tapSelect(hit, p);
     if (t === 'dock') {
       const T = TOOLSTATE, w = nearestWall(p, 34), r = T && roomById(T.room);
       if (!r) { setTool('select'); return; }
@@ -530,6 +686,14 @@ function onTap(p, hit) {
       const w = nearestWall(p, 34);
       if (!w) { toast('Bitte direkt auf eine Wand tippen'); return; }
       UI.room = w.r.id; addOpening(w.r, t, w.i, clamp(w.t, 0.05, 0.95)); return;
+    }
+    if (t === 'beam') {
+      const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
+      if (!r) { toast('In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft'); return; }
+      const pts = solveRoom(r).pts, n = pts.length; let best = null;
+      pts.forEach((a, i) => { const sd = segDist(w, a, pts[(i + 1) % n]); if (!best || sd.d < best.d) best = {i, d: sd.d}; });
+      const fr = wallFrame(r, best.i), x = Math.max(0, dot(w, fr.inw) - fr.c);
+      addBeam(r, best.i, snapOn() ? Math.round(x * 20) / 20 : Math.round(x * 1000) / 1000); return;
     }
     if (t === 'diag') {
       const T = TOOLSTATE && TOOLSTATE.kind === 'diag' ? TOOLSTATE : null;
@@ -550,21 +714,60 @@ function onTap(p, hit) {
   }
   if (UI.view.startsWith('sec:')) {
     const f = findSection(UI.view.slice(4)); if (!f) return;
-    const tg = secTargets.find(t => Math.abs(p[0] - t.x) < t.w / 2 + 8 && Math.abs(p[1] - t.y) < t.h / 2 + 8);
-    if (!tg) return;
-    const path = tg.path, fd = field(path);
-    if (!fd) return;
-    if (UI.chip && fd.kind === 'len') { useChip(UI.chip, path); return; }
-    if (fd.kind === 'ang') { startEdit(path); return; }
-    setActive(path); renderPanel(); draw();
+    if (UI.tool === 'note') { if (UI.noteMode === 'text') textNoteAt(p); return; }
+    const tg = secTargets.find(t => Math.abs(p[0] - t.x) < t.w / 2 + 6 && Math.abs(p[1] - t.y) < t.h / 2 + 6);
+    if (tg && field(tg.path)) {
+      const fd = field(tg.path);
+      if (UI.chip && fd.kind === 'len') { useChip(UI.chip, tg.path); return; }
+      UI.note = null; if (tg.own) UI.ssel = tg.own;
+      QE.path = tg.path; renderAll(); openQE(tg.path, p); return;
+    }
+    const nt = noteAt(p);
+    if (nt) { UI.note = nt.id; UI.ssel = null; renderAll(); return; }
+    const own = secHitAt(p);
+    if (!own && !UI.ssel && !UI.note) return;
+    UI.note = null; UI.ssel = own;
+    if (own && own.kind === 'beam') UI.active = firstOpen('b:' + f.r.id + ':' + own.id + ':', ['z', 'x', 'b']);
+    renderAll();
   }
 }
-function tapSelect(hit) {
+const firstOpen = (pre, keys) => { const k = keys.find(q => field(pre + q) && !field(pre + q).get()); return k ? pre + k : UI.active; };
+function tapSelect(hit, p) {
+  if (photoTapSelect(hit)) return;   // [Fotos]
   const hadNote = !!UI.note; UI.note = null;
+  if (hit && hit.kind === 'rot') return;
   if (hit && hit.kind === 'note') { UI.note = hit.id; UI.sel = null; renderAll(); return; }
   if (!hit) { if (UI.sel || hadNote) { UI.sel = null; renderAll(); } return; }
   const r = roomById(hit.room);
   if (UI.chip && (hit.kind === 'wall' || hit.kind === 'diag')) { UI.room = r.id; useChip(UI.chip, hit.kind === 'wall' ? 'w:' + r.id + ':' + hit.i : 'd:' + r.id + ':' + hit.id); return; }
-  if (hit.kind === 'room') { UI.room = r.id; UI.sel = null; renderAll(); return; }
+  if (hit.kind === 'room') { UI.room = r.id; UI.sel = {kind: 'room'}; renderAll(); return; }
   selectItem(r, {kind: hit.kind, i: hit.i, id: hit.id});
+  if (hit.kind === 'wall' && hit.lbl) openQE('w:' + r.id + ':' + hit.i, p);
+}
+// Pfette an Wand anlegen; x = Abstand von der Wand (leer: aus der Schräge geschätzt)
+function beamGuess(r, wall, x) {
+  const rf = roomRoof(r), rv = roofVals(r, wall), top = isFinite(rf.top) ? rf.top : rf.maxZ;
+  if (x == null) {
+    x = 1;
+    if (rv) {
+      const z = clamp(Math.min(rf.maxZ - 0.3, 2.2), rv.hk + 0.2, 8), sg = rv.segs.find(q => !isFinite(q.d1) || segZ(q, q.d1) >= z) || rv.segs[rv.segs.length - 1];
+      if (sg.t > 1e-6) x = Math.max(0.1, sg.d0 + (z - sg.z0) / sg.t);
+    }
+    x = Math.round(x * 20) / 20;
+  }
+  const g = wallGeom(r, wall), fr = wallFrame(r, wall);
+  let z = roofZ(rf, add(g.at(g.L / 2), mul(fr.inw, x + 0.01)), rf.pieces0);
+  if (!isFinite(z)) z = isFinite(top) ? top : 2.4;
+  z = Math.min(z - 0.03, isFinite(top) ? top - 0.15 : 99);
+  return {x, z: clamp(Math.floor(z * 20 + 1e-9) / 20, 0.3, 12)};
+}
+function addBeam(r, wall, x) {
+  const gs = beamGuess(r, wall, x);
+  const bm = {id: uid(), wall, kind: 'Pfette', x: null, b: null, z: null, xE: gs.x, bE: EST.beamB, zE: gs.z};
+  r.beams = r.beams || []; r.beams.push(bm);
+  UI.room = r.id; UI.active = 'b:' + r.id + ':' + bm.id + ':z';
+  if (UI.view.startsWith('sec:')) UI.ssel = {kind: 'beam', id: bm.id}; else { if (UI.tool !== 'select') setTool('select'); UI.sel = {kind: 'beam', id: bm.id}; }
+  commit(); renderAll();
+  toast(beamName(r, bm) + ' an Wand ' + wallName(r, wall) + ': Unterkante, Abstand von der Wand und Breite messen. Art rechts wählen.');
+  return bm;
 }

@@ -1,17 +1,44 @@
-/* MessApp – Schnittprofil: Dachschrägen, Kehlbalken, Gauben
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – Dach je Wand, Gauben, Pfetten und Schnitte
+   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
+
+   Ab Version 0.5 gehören Kniestock, Neigung und Knicke zur Wand (r.walls[i].roof) und gelten
+   senkrecht zu ihr. Pfetten gehören zum Raum (r.beams) mit Bezug auf eine Wand. Ein Schnitt ist
+   nur noch eine Ansicht: er zeigt den echten Schnitt durch das Raummodell (roof.js). */
 'use strict';
 
 /* =========================================================
-   6  Schnittprofil (Dachschrägen, Kehlbalken, Gauben)
+   6  Dach je Wand, Gauben, Pfetten, Schnitte
    ========================================================= */
-function sideVals(sd, dormer) {
-  const hk = mv(sd.hk), a = mv(sd.a);
-  // Gaube: aus dem Grundriss (Öffnung vom Typ Gaube, die der Schnitt trifft) oder alt im Schnitt selbst eingetragen
-  const src = dormer || sd, gh = mv(src.gh), ga = mv(src.ga);
-  const or = (v, e, d) => v != null ? v : e != null ? e : d;   // gemessen, sonst im Schnitt gezogener Schätzwert, sonst Standard
-  return {on: sd.on, hk: or(hk, sd.hkE, EST.hk), a: or(a, sd.aE, EST.slope), g: !!(dormer || sd.g), gh: or(gh, src.ghE, EST.gh), ga: or(ga, src.gaE, EST.ga),
-    dormer: dormer || null, est: {hk: hk == null, a: a == null, gh: gh == null, ga: ga == null}};
+// gemessen, sonst gezogener Schätzwert, sonst Standard
+const or3 = (m, e, d) => mv(m) != null ? mv(m) : e != null ? e : d;
+function wallRoof(r, i) { const w = r.walls[i]; return w && w.roof && w.roof.on ? w.roof : null; }
+function ensureRoof(r, i) {
+  const w = r.walls[i]; if (!w.roof) w.roof = {on: false, hk: null, a: null, kinks: []};
+  w.roof.kinks = w.roof.kinks || []; return w.roof;
+}
+// Profil z(d) über dem Abstand d von der Wand: Abschnitte {d0, d1, z0, t, a, kink}; kink = Knick am oberen Ende
+function profileSegs(z0, a0, kinks, minA) {
+  const ks = (kinks || []).map(k => ({k, z: or3(k.z, k.zE, null), a: or3(k.a, k.aE, null)})).filter(k => k.z != null && k.a != null).sort((x, y) => x.z - y.z);
+  const tn = a => Math.tan(clamp(a, minA, 89.5) * DEG);
+  const segs = []; let d = 0, z = z0, a = a0;
+  for (const k of ks) {
+    const t = tn(a);
+    if (k.z <= z + 1e-6 || t < 1e-9) continue;     // Knick unterhalb oder hinter einem flachen Stück: nicht erreichbar
+    const d1 = d + (k.z - z) / t;
+    segs.push({d0: d, d1, z0: z, t, a, kink: k.k});
+    d = d1; z = k.z; a = k.a;
+  }
+  segs.push({d0: d, d1: Infinity, z0: z, t: tn(a), a, kink: null});
+  return segs;
+}
+const segZ = (sg, d) => sg.z0 + (d - sg.d0) * sg.t;
+function profZ(segs, d) { const sg = segs.find(s => d <= s.d1 + 1e-12) || segs[segs.length - 1]; return segZ(sg, Math.max(0, d)); }
+// Werte einer Wand mit Schräge (Schätzwerte, wo nicht gemessen) oder null
+function roofVals(r, i) {
+  const rf = wallRoof(r, i); if (!rf) return null;
+  const hk = or3(rf.hk, rf.hkE, EST.hk), a = or3(rf.a, rf.aE, EST.slope);
+  const kest = (rf.kinks || []).some(k => mv(k.z) == null || mv(k.a) == null);
+  return {wall: i, hk, a, segs: profileSegs(hk, a, rf.kinks, 0.5), est: {hk: mv(rf.hk) == null, a: mv(rf.a) == null, kinks: kest}, roof: rf};
 }
 // Lage eines Punkts auf Wand i (Abstand ab Ecke i)
 function posOnWall(r, i, p) { const g = wallGeom(r, i); return dot(sub(p, g.a), g.d); }
@@ -21,110 +48,88 @@ function sectionDormer(r, s, ln, k) {
   const wall = k === 'L' ? s.wall : ln.wallEnd, pos = k === 'L' ? ln.pos : posOnWall(r, ln.wallEnd, ln.E);
   return r.openings.find(o => { if (o.type !== 'dormer' || o.wall !== wall) return false; const sp = openingSpan(r, o); return pos >= sp.s0 - 0.01 && pos <= sp.s1 + 0.01; }) || null;
 }
-// Dachschräge an Wand 'wall' aus einem Schnitt, dessen Seite dort liegt (möglichst nah an 'pos')
-function roofSideFor(r, wall, pos) {
-  let best = null;
-  r.sections.forEach(s => {
-    const ln = sectionLine(r, s); if (!ln) return;
-    [['L', s.wall, ln.pos], ['R', ln.wallEnd, posOnWall(r, ln.wallEnd, ln.E)]].forEach(([k, w, p]) => {
-      if (w !== wall || !s[k].on) return;
-      const d = pos != null ? Math.abs(p - pos) : 0;
-      if (!best || d < best.d) best = {s, k, d};
-    });
-  });
-  return best;
+// erster Abstand d > 0, an dem Profil g (Gaube, beginnt höher) auf Profil f (Dach) trifft
+function profilesMeet(g, f) {
+  const ds = [...new Set([0, ...g.map(s => s.d1), ...f.map(s => s.d1)].filter(isFinite))].sort((x, y) => x - y);
+  ds.push(ds[ds.length - 1] + 50);
+  for (let k = 0; k < ds.length - 1; k++) {
+    const d0 = ds[k], d1 = ds[k + 1], h0 = profZ(g, d0) - profZ(f, d0), h1 = profZ(g, d1) - profZ(f, d1);
+    if (h0 > 0 && h1 <= 0) return d0 + (d1 - d0) * h0 / (h0 - h1);
+    if (h0 <= 0) return k === 0 ? null : d0;
+  }
+  return null;
+}
+function dormerVals(o) {
+  const gh = or3(o.gh, o.ghE, EST.gh), ga = or3(o.ga, o.gaE, EST.ga);
+  return {gh, ga, segs: profileSegs(gh, ga, o.kinks, 0), est: {gh: mv(o.gh) == null, ga: mv(o.ga) == null, kinks: (o.kinks || []).some(k => mv(k.z) == null || mv(k.a) == null)}};
 }
 // Raumform einer Gaube: Tiefe bis zum Anschluss an die Dachschräge
 function dormerGeom(r, o) {
-  const sp = openingSpan(r, o), rs = roofSideFor(r, o.wall, (sp.s0 + sp.s1) / 2);
-  const gh = mv(o.gh) != null ? mv(o.gh) : o.ghE != null ? o.ghE : EST.gh, ga = mv(o.ga) != null ? mv(o.ga) : o.gaE != null ? o.gaE : EST.ga;
-  const sv = rs ? sideVals(rs.s[rs.k], null) : null, hk = sv ? sv.hk : EST.hk, a = sv ? sv.a : EST.slope;
-  const tm = Math.tan(clamp(a, 0.5, 89.5) * DEG), tg = Math.tan(clamp(ga, 0, 60) * DEG);
-  let xg = tm > tg + 1e-6 ? (gh - hk) / (tm - tg) : 1.0;
-  xg = clamp(xg, 0.05, 8);
-  return {sp, gh, ga, hk, a, xg, zg: gh + xg * tg, roofKnown: !!rs};
+  const sp = openingSpan(r, o), rv = roofVals(r, o.wall), dv = dormerVals(o);
+  const hk = rv ? rv.hk : EST.hk, a = rv ? rv.a : EST.slope, main = rv ? rv.segs : profileSegs(hk, a, [], 0.5);
+  let xg = dv.gh > hk + 1e-3 ? profilesMeet(dv.segs, main) : null;
+  xg = clamp(xg == null ? 1.0 : xg, 0.05, 8);
+  return {sp, gh: dv.gh, ga: dv.ga, hk, a, xg, zg: profZ(dv.segs, xg), roofKnown: !!rv, segs: dv.segs, main, est: dv.est};
 }
-function sectionTop(r, s) { return mv(s.top); }
-// Pfette / Balken im Schnitt: Abstand der Vorderkante von der Wand ihrer Seite, Breite, Höhe der Unterkante
-const beamVal = (bm, k, d) => mv(bm[k]) != null ? mv(bm[k]) : bm[k + 'E'] != null ? bm[k + 'E'] : d;
-function beamSpan(bm, W) {
-  const x0 = clamp(beamVal(bm, 'x', 1), 0.01, W - 0.02), b = clamp(beamVal(bm, 'b', EST.beamB), 0.02, W), z = beamVal(bm, 'z', 2.2);
-  const xa = bm.side === 'R' ? Math.max(0.01, W - x0 - b) : x0, xb = Math.min(W - 0.01, bm.side === 'R' ? W - x0 : x0 + b);
-  return {xa, xb, z, est: {x: mv(bm.x) == null, b: mv(bm.b) == null, z: mv(bm.z) == null}};
+// Pfetten / Balken: waagrechter Abstand x von ihrer Wand bis zur nahen Seite, Breite b, Unterkante z
+const BEAM_KINDS = ['Pfette', 'Fußpfette', 'Mittelpfette', 'Firstpfette', 'Balken', 'Unterzug'];
+function beamVals(bm) {
+  return {x: Math.max(0, or3(bm.x, bm.xE, 1)), b: clamp(or3(bm.b, bm.bE, EST.beamB), 0.02, 3), z: or3(bm.z, bm.zE, 2.2),
+    est: {x: mv(bm.x) == null, b: mv(bm.b) == null, z: mv(bm.z) == null}};
 }
-// Linienzug [x, z] (x aufsteigend, senkrechte Stücke erlaubt) zwischen xa und xb auf höchstens z absenken (Kerbe mit senkrechten Kanten)
-function notchLine(top, xa, xb, zb) {
-  const zAt = x => { for (let i = 0; i < top.length - 1; i++) { const a = top[i], b = top[i + 1]; if (b[0] - a[0] > 1e-9 && x >= a[0] - 1e-9 && x <= b[0] + 1e-9) return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return null; };
-  const za = zAt(xa), zb2 = zAt(xb); if (za == null || zb2 == null || xb - xa < 1e-6) return top;
-  const inner = [[xa, za], ...top.filter(p => p[0] > xa + 1e-9 && p[0] < xb - 1e-9), [xb, zb2]], cut = [];
-  inner.forEach((p, i) => {
-    if (i > 0) { const q = inner[i - 1]; if ((q[1] - zb) * (p[1] - zb) < 0) { const t = (zb - q[1]) / (p[1] - q[1]); cut.push([q[0] + (p[0] - q[0]) * t, zb]); } }
-    cut.push([p[0], Math.min(p[1], zb)]);
+function beamName(r, bm) { const k = bm.kind || 'Pfette', same = (r.beams || []).filter(x => (x.kind || 'Pfette') === k); return k + (same.length > 1 ? ' ' + (same.indexOf(bm) + 1) : ''); }
+// Wand mit Abstand: Innennormale und Bezug für d(p) = p·inw − c
+function wallFrame(r, i) { const g = wallGeom(r, i), inw = mul(g.n, -1); return {g, inw, c: dot(g.a, inw)}; }
+
+/* ---------- Schnitt: echter Schnitt durch das Raummodell ---------- */
+// Ende eines Schnitts: Wand, Neigung des Schnitts zu ihr (cos), Dach und Gaube dort
+function sectionEnds(r, s, ln) {
+  const out = {};
+  [['L', s.wall, ln.pos], ['R', ln.wallEnd, posOnWall(r, ln.wallEnd, ln.E)]].forEach(([k, w, pos]) => {
+    const fr = wallFrame(r, w), cos = Math.abs(dot(ln.u, fr.inw)), o = sectionDormer(r, s, ln, k);
+    out[k] = {k, wall: w, pos, cos: Math.max(cos, 1e-3), rv: roofVals(r, w), dormer: o, dg: o ? dormerGeom(r, o) : null, x0: k === 'L' ? 0 : ln.W, dir: k === 'L' ? 1 : -1};
   });
-  return [...top.filter(p => p[0] < xa - 1e-9), [xa, za], ...cut, [xb, zb2], ...top.filter(p => p[0] > xb + 1e-9)];
+  return out;
 }
-// Liefert Profilpunkte [s, z] von links unten im Uhrzeigersinn bis rechts unten sowie markante Stellen
-function sectionProfile(r, s, W) {
-  const ln = sectionLine(r, s);
-  const L = sideVals(s.L, sectionDormer(r, s, ln, 'L')), R = sideVals(s.R, sectionDormer(r, s, ln, 'R'));
-  const topM = mv(s.top);
-  const anySlope = L.on || R.on;
-  let top = topM != null ? topM : s.topE != null ? s.topE : (anySlope ? null : roomH(r));
-  if (top == null && (!L.on || !R.on)) top = roomH(r);
-  // Höhe der Decke an der Stelle x (ohne Gaube)
-  const tl = L.on ? Math.tan(clamp(L.a, 0.5, 89.5) * DEG) : 0, tr = R.on ? Math.tan(clamp(R.a, 0.5, 89.5) * DEG) : 0;
-  const zl = x => L.on ? L.hk + x * tl : Infinity;
-  const zr = x => R.on ? R.hk + (W - x) * tr : Infinity;
-  const ztop = top != null ? top : Infinity;
-  const z = x => Math.min(zl(x), zr(x), ztop);
-  // Knickstellen sammeln
-  const xs = new Set([0, W]);
-  if (L.on && top != null) xs.add(clamp((top - L.hk) / tl, 0, W));
-  if (R.on && top != null) xs.add(clamp(W - (top - R.hk) / tr, 0, W));
-  if (L.on && R.on) { const xr = (R.hk + W * tr - L.hk) / (tl + tr); if (xr > 0 && xr < W) xs.add(xr); }
-  const sorted = [...xs].sort((a, b) => a - b);
-  let top2 = [];
-  sorted.forEach(x => { const zz = z(x); if (isFinite(zz)) top2.push([x, zz]); });
-  // Wände an den Enden: Kniestock oder Deckenhöhe
-  const leftH = L.on ? Math.min(L.hk, ztop) : ztop, rightH = R.on ? Math.min(R.hk, ztop) : ztop;
-  // Gauben: senkrechte Gaubenwand, dann Gaubendecke bis zur Schräge
-  const marks = {};
-  function dormer(side, sv, x0, dir, tmain, h0) {
-    if (!sv.on || !sv.g || sv.gh <= h0 + 1e-3) return null;
-    const tg = Math.tan(clamp(sv.ga, 0, 60) * DEG);
-    if (tmain <= tg + 1e-6) return null;
-    const xg = (sv.gh - sv.hk) / (tmain - tg);      // Abstand von der Wand bis zum Anschluss an die Schräge
-    const zg = sv.gh + xg * tg;
-    if (xg <= 0 || xg >= W || zg > ztop) return null;
-    marks[side] = {xg, zg};
-    return [[x0, sv.gh], [x0 + dir * xg, zg]];
-  }
-  const dl = dormer('L', L, 0, 1, tl, leftH);
-  const dr = dormer('R', R, W, -1, tr, rightH);
-  let pts = [[0, 0]];
-  if (dl) { pts.push(dl[0], dl[1]); top2 = top2.filter(p => p[0] > dl[1][0] + 1e-6); }
-  else pts.push([0, leftH]);
-  let mid = top2.filter(p => p[0] > 1e-6 && p[0] < W - 1e-6);
-  if (dr) mid = mid.filter(p => p[0] < dr[1][0] - 1e-6);
-  pts = pts.concat(mid);
-  if (dr) pts.push(dr[1], dr[0]); else pts.push([W, rightH]);
-  pts.push([W, 0]);
-  // Pfetten / Balken: Kerbe in der Decke, Querschnitt für die Darstellung
-  const beams = [];
-  (s.beams || []).forEach(bm => {
-    const sp = beamSpan(bm, W), top0 = pts.slice(1, -1), top1 = notchLine(top0, sp.xa, sp.xb, sp.z);
-    const zAt = (line, x) => { for (let i = 0; i < line.length - 1; i++) { const a = line[i], b = line[i + 1]; if (b[0] - a[0] > 1e-9 && x >= a[0] - 1e-9 && x <= b[0] + 1e-9) return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); } return null; };
-    const upper = [[sp.xa, zAt(top0, sp.xa)], ...top0.filter(p => p[0] > sp.xa + 1e-9 && p[0] < sp.xb - 1e-9), [sp.xb, zAt(top0, sp.xb)]];
-    const lower = upper.map(p => [p[0], Math.min(p[1], sp.z)]);
-    beams.push({bm, ...sp, W, poly: upper.concat(lower.reverse()), visible: upper.some(p => p[1] > sp.z + 1e-6)});
-    pts = [pts[0], ...top1, pts[pts.length - 1]];
+// Profil des Schnitts: Linienzug der Decke [t, z] (mit und ohne Pfetten bzw. Gauben), Umriss, Pfetten- und Gaubenflächen
+function sectionProfile(r, s) {
+  const ln = sectionLine(r, s); if (!ln) return null;
+  const rf = roomRoof(r), W = ln.W, off = 1e-7;
+  const prof = profileAlong(rf.pieces, rf.top, ln.S, ln.E, off), prof0 = profileAlong(rf.pieces0, rf.top, ln.S, ln.E, off), profM = profileAlong(rf.piecesMain, rf.top, ln.S, ln.E, off);
+  const line = segsToLine(prof), line0 = segsToLine(prof0);
+  const pts = line.length ? [[0, 0], ...line, [W, 0]] : [[0, 0], [0, rf.top], [W, rf.top], [W, 0]];
+  const maxZ = Math.max(0, ...line.map(q => q[1]));
+  const ends = sectionEnds(r, s, ln);
+  // Pfetten: Bereich zwischen Decke ohne und mit Pfetten innerhalb ihres Streifens
+  const beams = rf.strips.map(st => {
+    const dS = dot(ln.S, st.inw) - st.c, k = dot(ln.u, st.inw);
+    let ta, tb;
+    if (Math.abs(k) < 1e-9) { if (dS < st.d0 - 1e-9 || dS > st.d1 + 1e-9) return null; ta = 0; tb = W; }
+    else { const t1 = (st.d0 - dS) / k, t2 = (st.d1 - dS) / k; ta = clamp(Math.min(t1, t2), 0, W); tb = clamp(Math.max(t1, t2), 0, W); }
+    if (tb - ta < 1e-6) return null;
+    const polys = regionBetween(clipSegs(prof0, ta, tb), clipSegs(prof, ta, tb));
+    return {st, bm: st.bm, ta, tb, z: st.z, polys, visible: polys.length > 0, cos: Math.max(Math.abs(k), 1e-3)};
+  }).filter(Boolean);
+  // Gauben: Bereich zwischen Decke mit Gaube und Hauptdach
+  const dormers = regionBetween(prof0, profM);
+  // Knicke der Schrägen an den Enden: Lage im Schnitt
+  const kinks = [];
+  ['L', 'R'].forEach(k => {
+    const e = ends[k], segs = e.dormer ? e.dg.segs : e.rv && e.rv.segs;
+    if (!segs) return;
+    segs.forEach(sg => { if (!sg.kink) return; const t = e.k === 'L' ? sg.d1 / e.cos : W - sg.d1 / e.cos, z = segZ(sg, sg.d1); if (t > 0 && t < W && Math.abs(segsEval(prof0, t) - z) < 1e-3) kinks.push({k, kink: sg.kink, t, z, wall: e.wall, dormer: e.dormer}); });
   });
-  // doppelte Punkte entfernen
-  pts = pts.filter((q, i) => i === 0 || dist(q, pts[i - 1]) > 1e-6);
-  for (let i = pts.length - 2; i >= 1; i--) {
-    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
-    if (Math.abs(cross(sub(b, a), sub(c, b))) < 1e-9 && dot(sub(b, a), sub(c, b)) > 0) pts.splice(i, 1);
-  }
-  const maxZ = Math.max(...pts.map(q => q[1]));
-  return {pts, L, R, top, topEst: topM == null, leftH, rightH, maxZ, marks, W, beams};
+  return {ln, W, pts, prof, prof0, profM, line, line0, maxZ, ends, beams, dormers, kinks, top: rf.top, topEst: rf.topEst, rf};
 }
+
+// Eigentümer eines Abschnitts der Decke: Dach einer Wand (Abschnitt seg), Gaube, Decke oder Pfette
+function segOwner(rf, pl) {
+  if (!pl) return {kind: 'top'};
+  if (pl.beam) return {kind: 'beam', id: pl.beam};
+  if (pl.dormer) { const z = rf.zones.find(q => q.o.id === pl.dormer), j = z ? z.pf.list.findIndex(e => e.plane === pl) : 0; return {kind: 'dormer', id: pl.dormer, wall: pl.wall, seg: Math.max(0, j)}; }
+  const sd = rf.sides.find(q => q.wall === pl.wall), j = sd ? sd.pf.list.findIndex(e => e.plane === pl) : 0;
+  return {kind: 'roof', wall: pl.wall, seg: Math.max(0, j)};
+}
+const ownKey = o => !o ? '' : o.kind === 'roof' ? 'roof:' + o.wall : o.kind === 'top' ? 'top' : o.kind + ':' + o.id;
+// Abstand d von Wand w entlang des Schnitts: d(t) = dS + k·t
+function wallAlong(r, w, ln) { const fr = wallFrame(r, w); return {fr, dS: dot(ln.S, fr.inw) - fr.c, k: dot(ln.u, fr.inw)}; }

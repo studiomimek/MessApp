@@ -5,13 +5,13 @@
 /* =========================================================
    15  Projektdatei, Einstellungen, Start
    ========================================================= */
-function saveProjectFile() {
+async function saveProjectFile() {
   const name = fileSafe(P.name) + '_' + new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-') + '.messapp.json';
   const ov = document.createElement('div'); ov.className = 'ov on';
   ov.innerHTML = '<div class="dlg"><h2><span>Projektdatei sichern</span><button class="close">✕</button></h2><div class="note">Enthält alle Räume und Messwerte. Damit lässt sich das Projekt später wieder öffnen oder auf ein anderes Gerät bringen.</div><div class="btns" id="pfOut"></div></div>';
   ov.querySelector('.close').onclick = () => ov.remove();
   document.body.appendChild(ov);
-  offerFile(ov.querySelector('#pfOut'), JSON.stringify(P, null, 1), name, 'application/json');
+  offerFile(ov.querySelector('#pfOut'), await projectFileJson(), name, 'application/json');   // [Fotos] Bilder kommen mit in die Datei
 }
 function openProjectFile(file) {
   const rd = new FileReader();
@@ -19,7 +19,8 @@ function openProjectFile(file) {
     try {
       const p = migrate(JSON.parse(rd.result));
       if (P.rooms.length && !(await ask('Aktuelles Projekt „' + P.name + '“ durch „' + p.name + '“ ersetzen? Das aktuelle wird vorher als Sicherung im Browser abgelegt.', 'Öffnen'))) return;
-      backup(); setProject(p); fitPlan(); renderAll(); toast('Projekt „' + p.name + '“ geöffnet');
+      const nPh = await importPhotoData(p);   // [Fotos] Bilder aus der Datei in den Browser-Speicher
+      backup(); setProject(p); fitPlan(); renderAll(); toast('Projekt „' + p.name + '“ geöffnet' + (nPh ? ' (' + nPh + ' Fotos)' : ''));
     } catch (e) { toast('Datei nicht lesbar: ' + e.message); }
   };
   rd.readAsText(file);
@@ -66,9 +67,11 @@ function init() {
     if (b.dataset.ab === 'done') finishCorners();
     if (b.dataset.ab === 'undo' && TOOLSTATE && TOOLSTATE.pts) { TOOLSTATE.pts.pop(); if (!TOOLSTATE.pts.length) TOOLSTATE = null; }
     if (b.dataset.ab === 'cancel') TOOLSTATE = null;
-    if (b.dataset.ab === 'pen' || b.dataset.ab === 'erase' || b.dataset.ab === 'text') UI.noteMode = b.dataset.ab;
+    if (['pen', 'erase', 'text', 'box'].includes(b.dataset.ab)) { UI.noteMode = b.dataset.ab; UI.notesSel = []; if (b.dataset.ab === 'box') toast('Rechteck um die Notizen ziehen, dann im Rahmen ziehen zum Verschieben'); }
+    if (b.dataset.ab === 'nsClear') UI.notesSel = [];
+    if (b.dataset.ab === 'nsDel') { const ids = new Set(UI.notesSel); P.notes = P.notes.filter(nt => !ids.has(nt.id)); toast(ids.size + ' Notiz' + (ids.size > 1 ? 'en' : '') + ' gelöscht'); UI.notesSel = []; commit(); }
     if (b.dataset.ab === 'toSelect') { setTool('select'); return; }
-    if (b.dataset.ab === 'noteClear') { const k = floorNotes().length; ask('Alle ' + k + ' Notizen in diesem Geschoss löschen?', 'Löschen').then(ok => { if (ok) { P.notes = P.notes.filter(nt => (nt.floor || P.floors[0].id) !== UI.floor); commit(); renderActbar(); draw(); } }); return; }
+    if (b.dataset.ab === 'noteClear') { const ids = new Set(floorNotes().map(n => n.id)); ask('Alle ' + ids.size + ' Notizen ' + (UI.view.startsWith('sec:') ? 'in diesem Schnitt' : 'in diesem Geschoss') + ' löschen?', 'Löschen').then(ok => { if (ok) { P.notes = P.notes.filter(nt => !ids.has(nt.id)); commit(); renderActbar(); draw(); } }); return; }
     renderActbar(); draw();
   };
   $('#targetOff').onclick = () => { setActive(null); renderPanel(); draw(); };
@@ -87,6 +90,7 @@ function init() {
     UI.chip = UI.chip === c.dataset.chip ? null : c.dataset.chip; renderInbox();
     if (UI.chip) toast('Jetzt eine Wand oder ein Feld antippen');
   };
+  initQE();
   // Seitenleiste
   const pn = $('#panel');
   pn.addEventListener('click', onPanelClick);

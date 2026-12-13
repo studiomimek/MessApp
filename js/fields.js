@@ -8,13 +8,15 @@
 // Pfade: w:<raum>:<i> | h:<raum> | d:<raum>:<id> | o:<raum>:<id>:<w|h|sill|d> | s:<raum>:<id>:<feld> | c:<raum>:<i>
 function field(path) {
   if (!path) return null;
+  if (path.startsWith('p:')) return photoField(path);   // [Fotos] Maße auf Fotos
   const [kind, rid, a, b] = path.split(':');
   const r = roomById(rid); if (!r) return null;
   if (kind === 'w') {
     const i = +a; if (!(i < r.walls.length)) return null;
     return {kind: 'len', label: 'Wand ' + wallName(r, i), short: wallName(r, i), get: () => r.walls[i].len, set: m => { r.walls[i].len = m; }};
   }
-  if (kind === 'h') return {kind: 'len', label: 'Raumhöhe', short: 'Raumhöhe', get: () => r.h, set: m => { r.h = m; }, est: () => P.settings.roomH};
+  if (kind === 'h') { const sl = r.walls.some(w => w.roof && w.roof.on), lb = sl ? 'Decke / Kehlbalken' : 'Raumhöhe';
+    return {kind: 'len', label: lb, short: lb, get: () => r.h, set: m => { r.h = m; }, est: () => r.hE != null ? r.hE : (sl ? (isFinite(roomRoof(r).top) ? roomRoof(r).top : null) : P.settings.roomH)}; }
   if (kind === 'c') {
     const i = +a; if (!(i < r.corners.length)) return null;
     return {kind: 'ang', label: 'Winkel Ecke ' + letter(i), short: 'Ecke ' + letter(i),
@@ -33,6 +35,7 @@ function field(path) {
     if (b === 'h') return {kind: 'len', label: nm + ': Höhe', short: 'Höhe', get: () => o.h, set: m => { o.h = m; }, est: () => EST[o.type][1]};
     if (b === 'sill') return {kind: 'len', label: nm + ': Brüstung', short: 'Brüstung', get: () => o.sill, set: m => { o.sill = m; }, est: () => EST[o.type][2]};
     if (b === 'gh' && o.type === 'dormer') return {kind: 'len', label: nm + ': Höhe Gaubenwand', short: 'Höhe Gaubenwand', get: () => o.gh, set: m => { o.gh = m; }, est: () => o.ghE != null ? o.ghE : EST.gh};
+    if (b && b[0] === 'K' && o.type === 'dormer') return kinkField(o.kinks, b, nm + ': ');
     if (b === 'ga' && o.type === 'dormer') return {kind: 'ang', label: nm + ': Neigung Gaubendach', short: 'Neigung Gaubendach', get: () => o.ga, set: m => { o.ga = m; }, est: () => o.gaE != null ? o.gaE : EST.ga};
     if (b === 'd') {
       const ref = o.pos.ref || o.prefRef || nearRef(r, o);
@@ -54,37 +57,45 @@ function field(path) {
     if (!r.dock) return null;
     return {kind: 'len', label: 'Wandstärke zu ' + ((roomById(r.dock.to) || {}).name || 'Nachbarraum'), short: 'Wandstärke', get: () => r.dock.t, set: m => { r.dock.t = m; }, est: () => dockT(r)};
   }
-  if (kind === 's') {
+  if (kind === 's') {   // Schnitt: nur noch die Lage
     const s = r.sections.find(x => x.id === a); if (!s) return null;
-    const side = b && b[0], key = b && b.slice(1);
-    const sideName = side === 'L' ? 'links' : 'rechts';
-    const map = {hk: ['len', 'Kniestock ' + sideName, EST.hk], a: ['ang', 'Neigung ' + sideName, EST.slope], gh: ['len', 'Gaubenwand ' + sideName, EST.gh], ga: ['ang', 'Gaubendach ' + sideName, EST.ga]};
-    if (b && b[0] === 'B' && b.includes('_')) {   // Pfette: B<id>_x | _b | _z
-      const [bid, bk] = b.slice(1).split('_'), bm = (s.beams || []).find(x => x.id === bid); if (!bm) return null;
-      const lb = {z: ['Unterkante (Höhe)', 'Unterkante'], x: ['Abstand von Wand ' + (bm.side === 'R' ? 'rechts' : 'links'), 'Abstand Wand'], b: ['Breite', 'Breite']}[bk]; if (!lb) return null;
-      return {kind: 'len', label: s.name + ': ' + beamName(s, bm) + ' ' + lb[0], short: lb[1], get: () => bm[bk], set: m => { bm[bk] = m; },
-        est: () => bm[bk + 'E'] != null ? bm[bk + 'E'] : bk === 'b' ? EST.beamB : null};
-    }
-    if (b === 'top') return {kind: 'len', label: s.name + ': Decke / Kehlbalken', short: 'Decke', get: () => s.top, set: m => { s.top = m; }, est: () => s.topE != null ? s.topE : null};
     if (b === 'd') {
       const ref = s.pos.ref || s.prefRef || (s.pos.t > 0.5 ? 'b' : 'a');
       return {kind: 'len', label: s.name + ': Abstand zu Ecke ' + refLetter(r, s.wall, ref), short: 'Lage', get: () => s.pos.ref ? s.pos.d : null,
         set: m => { if (m) s.pos = {ref, d: m}; else { const ln = sectionLine(r, s); s.pos = {t: ln ? clamp(ln.pos / ln.g.L, 0, 1) : 0.5}; } }};
     }
-    if ((side === 'L' || side === 'R') && map[key]) {
-      const [k2, lbl, est] = map[key];
-      return {kind: k2, label: s.name + ': ' + lbl, short: lbl, get: () => s[side][key], set: m => { s[side][key] = m; }, est: () => s[side][key + 'E'] != null ? s[side][key + 'E'] : est};
-    }
     return null;
+  }
+  if (kind === 'rf') {   // Dach an Wand a: hk | a | K<id>_z | K<id>_a
+    const i = +a; if (!(i < r.walls.length)) return null;
+    const rf = () => ensureRoof(r, i), wn = 'Wand ' + wallName(r, i);
+    if (b === 'hk') return {kind: 'len', label: wn + ': Kniestock', short: 'Kniestock', get: () => r.walls[i].roof && r.walls[i].roof.hk, set: m => { const x = rf(); x.hk = m; if (m) x.on = true; }, est: () => r.walls[i].roof && r.walls[i].roof.hkE != null ? r.walls[i].roof.hkE : EST.hk};
+    if (b === 'a') return {kind: 'ang', label: wn + ': Neigung', short: 'Neigung', get: () => r.walls[i].roof && r.walls[i].roof.a, set: m => { const x = rf(); x.a = m; if (m) x.on = true; }, est: () => r.walls[i].roof && r.walls[i].roof.aE != null ? r.walls[i].roof.aE : EST.slope};
+    return kinkField(r.walls[i].roof && r.walls[i].roof.kinks, b, wn + ': ');
+  }
+  if (kind === 'b') {   // Pfette a: x | b | z
+    const bm = (r.beams || []).find(x => x.id === a); if (!bm) return null;
+    const lb = {z: ['Unterkante über Boden', 'Unterkante'], x: ['Abstand von Wand ' + wallName(r, bm.wall), 'Abstand Wand'], b: ['Breite', 'Breite']}[b]; if (!lb) return null;
+    return {kind: 'len', label: beamName(r, bm) + ': ' + lb[0], short: lb[1], get: () => bm[b], set: m => { bm[b] = m; },
+      est: () => bm[b + 'E'] != null ? bm[b + 'E'] : b === 'b' ? EST.beamB : null};
   }
   return null;
 }
-const beamName = (s, bm) => 'Pfette ' + ((s.beams || []).indexOf(bm) + 1);
+// Knick einer Schräge oder eines Gaubendachs: K<id>_z (Höhe) | K<id>_a (Neigung darüber)
+function kinkField(kinks, b, pre) {
+  if (!kinks || !b || b[0] !== 'K') return null;
+  const [kid, kk] = b.slice(1).split('_'), k = kinks.find(x => x.id === kid); if (!k) return null;
+  const nr = kinks.indexOf(k) + 1;
+  if (kk === 'z') return {kind: 'len', label: pre + 'Knick ' + nr + ' Höhe', short: 'Knick ' + nr + ' Höhe', get: () => k.z, set: m => { k.z = m; }, est: () => k.zE};
+  if (kk === 'a') return {kind: 'ang', label: pre + 'Knick ' + nr + ' Neigung darüber', short: 'Neigung darüber', get: () => k.a, set: m => { k.a = m; }, est: () => k.aE};
+  return null;
+}
 const refLetter = (r, wall, ref) => letter(ref === 'a' ? wall : (wall + 1) % r.sketch.length);
 function nearRef(r, o) { const sp = openingSpan(r, o); return (sp.s0 + sp.w / 2) < sp.g.L / 2 ? 'a' : 'b'; }
 
 // Reihenfolge für „Messen und weiter“
 function nextField(path) {
+  if (path.startsWith('p:')) return photoNextField(path);   // [Fotos]
   const [kind, rid, a] = path.split(':');
   const r = roomById(rid); if (!r) return null;
   if (kind === 'w') {
@@ -99,19 +110,20 @@ function nextField(path) {
     for (let k = cur + 1; k < order.length; k++) { const p = 'o:' + rid + ':' + a + ':' + order[k]; if (!field(p).get()) return p; }
     return null;
   }
-  if (kind === 's') {
-    const s = r.sections.find(x => x.id === a); if (!s) return null;
-    const order = [];
-    if (s.L.on) order.push('Lhk'); order.push('top'); if (s.R.on) order.push('Rhk');
-    if (s.L.on && s.L.g) order.push('Lgh'); if (s.R.on && s.R.g) order.push('Rgh');
-    (s.beams || []).forEach(bm => order.push('B' + bm.id + '_z', 'B' + bm.id + '_x', 'B' + bm.id + '_b'));
-    const cur = order.indexOf(path.split(':')[3]);
-    for (let k = cur + 1; k < order.length; k++) { const p = 's:' + rid + ':' + a + ':' + order[k]; if (!field(p).get()) return p; }
+  if (kind === 'rf') {
+    const rf = r.walls[+a] && r.walls[+a].roof; if (!rf) return null;
+    const order = ['hk', ...(rf.kinks || []).map(k => 'K' + k.id + '_z')], cur = order.indexOf(path.split(':')[3]);
+    for (let k = cur + 1; k < order.length; k++) { const p = 'rf:' + rid + ':' + a + ':' + order[k]; if (field(p) && !field(p).get()) return p; }
+    return null;
+  }
+  if (kind === 'b') {
+    const order = ['z', 'x', 'b'], cur = order.indexOf(path.split(':')[3]);
+    for (let k = cur + 1; k < order.length; k++) { const p = 'b:' + rid + ':' + a + ':' + order[k]; if (field(p) && !field(p).get()) return p; }
     return null;
   }
   return null;
 }
-function openingOrder(o) { return o.link ? ['d'] : o.type === 'window' ? ['w', 'd', 'h', 'sill'] : o.type === 'dormer' ? ['w', 'd', 'gh'] : ['w', 'd', 'h']; }
+function openingOrder(o) { return o.link ? ['d'] : o.type === 'window' ? ['w', 'd', 'h', 'sill'] : o.type === 'dormer' ? ['w', 'd', 'gh', ...(o.kinks || []).map(k => 'K' + k.id + '_z')] : ['w', 'd', 'h']; }
 function firstWallTarget(r) {
   const i = r.walls.findIndex(w => !w.len);
   return i >= 0 ? 'w:' + r.id + ':' + i : null;
@@ -131,6 +143,7 @@ function assignValue(v, src, info) {
     const path = UI.active;
     f.set(M(v, src));
     const lbl = f.label;
+    if (typeof QE !== 'undefined' && QE.path === path) closeQE();
     commit();
     UI.active = nextField(path);
     renderAll();
