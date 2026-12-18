@@ -1,0 +1,17 @@
+{
+  "name": "messapp",
+  "version": "0.10.0",
+  "private": true,
+  "description": "Room survey web app for iPad (Bluefy) and the Bosch UniversalDistance 50C laser via Web Bluetooth, with export to Rhino 8 and PDF survey sheets.",
+  "license": "MIT",
+  "scripts": {
+    "start": "node tests/serve.js",
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
