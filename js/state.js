@@ -1,34 +1,34 @@
-/* MessApp – Zustand, Verlauf (Rückgängig) und Speichern
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – state, history (undo) and saving
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   7  Zustand, Verlauf (Rückgängig) und Speichern
+   7  State, history (undo) and saving
    ========================================================= */
-let P = null;                 // aktuelles Projekt
+let P = null;                 // current project
 const UI = {
   view: 'plan',               // 'plan' | 'sec:<id>' | '3d'
   tool: 'select',
-  room: null,                 // gewählter Raum (id)
-  sel: null,                  // Grundriss: {kind:'wall'|'corner'|'opening'|'diag'|'section'|'beam'|'part'|'room', i|id}
-  ssel: null,                 // Schnitt: {kind:'roof', wall} | {kind:'dormer'|'beam'|'opening', id} | {kind:'top'}
-  active: null,               // Ziel für den nächsten Messwert (Feldpfad)
-  editing: null,              // Feldpfad mit offener Handeingabe
-  chip: null,                 // gewählter Wert aus der Ablage
+  room: null,                 // selected room (id)
+  sel: null,                  // Plan: {kind:'wall'|'corner'|'opening'|'diag'|'section'|'beam'|'part'|'room', i|id}
+  ssel: null,                 // Section: {kind:'roof', wall} | {kind:'dormer'|'beam'|'opening', id} | {kind:'top'}
+  active: null,               // Target for the next measured value (field path)
+  editing: null,              // Field path with open manual entry
+  chip: null,                 // selected value from the inbox
   panelOpen: true,
-  unfold: {walls: true},       // aufgeklappte Listen in der Seitenleiste
-  floor: null,                 // bearbeitetes Geschoss (id)
-  overlay: null,               // halbtransparent eingeblendetes Geschoss (id)
+  unfold: {walls: true},       // expanded lists in the side panel
+  floor: null,                 // storey being edited (id)
+  overlay: null,               // storey shown semi-transparent underneath (id)
   noteMode: 'pen',
-  note: null,                  // gewählte Notiz (id)
-  notesSel: [],                // per Rechteck gewählte Notizen (ids)
-  msel: [],                    // per Rahmen gewählte Ecken im Grundriss [{room, i}]
+  note: null,                  // selected note (id)
+  notesSel: [],                // notes selected with the rectangle (ids)
+  msel: [],                    // corners selected with the marquee in the plan [{room, i}]
 };
 const LS_KEY = 'messapp.project.v1', LS_BAK = 'messapp.backup.';
 let hist = [], hi = -1, saveT = null, lastBackup = 0;
 
 function commit(label) {
-  if (typeof syncDockDoors === 'function') try { syncDockDoors(); } catch (e) { console.warn(e); }   // gemeinsame Türen angedockter Räume
+  if (typeof syncDockDoors === 'function') try { syncDockDoors(); } catch (e) { console.warn(e); }   // shared doors of docked rooms
   P.modified = new Date().toISOString();
   const s = JSON.stringify(P);
   if (hi >= 0 && hist[hi] === s) return;
@@ -62,7 +62,7 @@ function loadLocal() {
   try { const s = localStorage.getItem(LS_KEY); if (s) return migrate(JSON.parse(s)); } catch (e) { console.warn(e); }
   return null;
 }
-// Ältere Projekte: Gauben-Höhen standen im Schnitt; jetzt gehören sie zur Gaube im Grundriss
+// Older projects: dormer heights were stored in the section; now they belong to the dormer in the plan
 function migrateDormers() {
   P.rooms.forEach(r => r.sections.forEach(s => {
     const ln = sectionLine(r, s);
@@ -75,7 +75,7 @@ function migrateDormers() {
     });
   }));
 }
-// Version 0.5: Dachwerte der Schnitte gehen an ihre Wände, Decke an den Raum, Pfetten an den Raum (mit Wand)
+// Version 0.5: roof values of the sections go to their walls, ceiling to the room, purlins to the room (with wall)
 function migrateV5() {
   P.rooms.forEach(r => {
     r.beams = r.beams || []; r.parts = r.parts || [];

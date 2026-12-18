@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in MessApp does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time! Reports in English or German are both fine.
+        Please do not attach project files or photos that show private addresses or people.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Draw a rectangular room
+        2. Add a section from wall A–B
+        3. Tap …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown at the top of the menu (☰).
+      placeholder: "0.10"
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device and browser
+      options:
+        - iPad + Bluefy
+        - iPhone + Bluefy
+        - Desktop Chrome / Edge
+        - Android Chrome
+        - Other (please describe below)
+    validations:
+      required: true
+  - type: input
+    id: laser
+    attributes:
+      label: Laser model (if relevant)
+      placeholder: Bosch UniversalDistance 50C
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, log, project file
+      description: |
+        Screenshots help a lot. The laser log can be copied from the menu (☰ → Laser-Protokoll).
+        A small project file (.messapp.json) that shows the problem is ideal – please only share invented data.

@@ -1,19 +1,19 @@
-/* MessApp – Einbauten im Raum, Dachflächenfenster, Außenräume (ab 0.7)
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
+/* MessApp – built-ins in the room, roof windows, outdoor spaces (since 0.7)
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
 
-   Einbau (r.parts): Rechteck im Raum, ausgerichtet an einer Bezugswand (wall).
-     x  Abstand längs der Wand ab Ecke ref ('a' = Wandanfang, 'b' = Wandende) bis zur nahen Kante
-     d  Abstand von der Wand (Innenseite) bis zur nahen Kante
-     l  Länge längs der Wand, t Tiefe quer zur Wand
-     h  Höhe (Wand, Stütze; leer = bis zur Decke), z0/z1 Höhe der Unterseite einer Schräge an den Enden
-   Arten: wall (Innenwand, Vormauerung, Schornstein), col (Stütze, Pfeiler), slope (Schräge im Raum, z. B.
-   Unterseite einer Treppe), void (Bodenöffnung: Treppenauge, Luftraum).
-   Wirkung: Schrägen sind eine weitere Ebene der Decke (roof.js, wie eine Dachschräge, nur im Rechteck).
-   Wände, Stützen und Bodenöffnungen werden von Fläche/Wohnfläche abgezogen (Stützen erst ab 0,1 m² und
-   1,5 m Höhe, WoFlV § 3), Wände und Stützen auch vom Volumen.
-   Dachfenster: Öffnung type 'roofwin' an einer Wand mit Schräge: Breite w, Länge in der Schräge h,
-   Unterkante über Boden sill; liegt in der Dachfläche dieser Wand.
-   Außenraum (r.outside): Balkon, Terrasse, Dachterrasse; ohne Decke und Volumen, Wohnfläche anteilig (r.outF). */
+   Built-in (r.parts): rectangle in the room, aligned to a reference wall (wall).
+     x  distance along the wall from corner ref ('a' = wall start, 'b' = wall end) to the near edge
+     d  distance from the wall (inner face) to the near edge
+     l  length along the wall, t depth across the wall
+     h  height (wall, column; empty = up to the ceiling), z0/z1 height of the underside of a slope at the ends
+   Kinds: wall (interior wall, lining wall, chimney), col (column, pillar), slope (slope inside the room, e.g.
+   underside of a staircase), void (floor opening: stairwell, void).
+   Effect: slopes are a further plane of the ceiling (roof.js, like a roof slope, only within the rectangle).
+   Walls, columns and floor openings are subtracted from area/living area (columns only from 0.1 m² and
+   1.5 m height, WoFlV § 3), walls and columns also from the volume.
+   Roof window: opening type 'roofwin' on a wall with a slope: width w, length in the slope h,
+   lower edge above the floor sill; lies in the roof plane of that wall.
+   Outdoor space (r.outside): balcony, terrace, roof terrace; no ceiling and volume, living area pro rata (r.outF). */
 'use strict';
 
 const PART_KINDS = {wall: 'Wand', col: 'Stütze', slope: 'Schräge', void: 'Bodenöffnung', obj: 'Objekt'};
@@ -28,7 +28,7 @@ const PART_NOTE = {
   void: 'Treppenauge oder Luftraum. Zählt nicht zur Grundfläche und Wohnfläche; das Volumen darüber bleibt beim Raum.',
   obj: 'Freies Objekt für alles, was sonst nicht passt (z. B. Kamin, Einbauschrank, Podest, Lüftungskanal, Heizung): Quader oder Zylinder mit Länge, Breite, Höhe und Höhe über Boden. Zählt nur dann nicht zur Fläche, wenn „abziehen“ gewählt ist.'};
 
-/* ---------- Einbauten: Werte und Lage ---------- */
+/* ---------- Built-ins: values and position ---------- */
 function partVals(pt) {
   const e = PART_EST[pt.kind] || PART_EST.col, v = k => or3(pt[k], pt[k + 'E'], e[k] != null ? e[k] : 0);
   const h = mv(pt.h) != null ? mv(pt.h) : pt.hE != null ? pt.hE : null;
@@ -41,19 +41,19 @@ function partGeom(r, pt) {
   const s0 = pt.ref === 'b' ? g.L - pv.x - pv.l : pv.x, s1 = s0 + pv.l;
   const P0 = add(g.at(s0), mul(fr.inw, pv.d)), P1 = add(g.at(s1), mul(fr.inw, pv.d));
   const Rc = [P0, P1, add(P1, mul(fr.inw, pv.t)), add(P0, mul(fr.inw, pv.t))];
-  if (pt.kind === 'obj' && pt.shape === 'cyl') {   // Zylinder: Ellipse im Rechteck (48 Ecken)
+  if (pt.kind === 'obj' && pt.shape === 'cyl') {   // Cylinder: ellipse in the rectangle (48 vertices)
     const c = lerp(Rc[0], Rc[2], .5), F = [];
     for (let k = 0; k < 48; k++) { const a = k / 48 * 2 * Math.PI; F.push(add(c, add(mul(g.d, Math.cos(a) * pv.l / 2), mul(fr.inw, Math.sin(a) * pv.t / 2)))); }
     return {pv, g, fr, s0, s1, R: Rc, F, Fs: [F], area: Math.abs(polyArea(F))};
   }
   return {pv, g, fr, s0, s1, R: Rc, F: Rc, Fs: [Rc], area: pv.l * pv.t};
 }
-const partZ0 = pg => pg.pv.zb || 0;   // Unterkante (Objekt: Höhe über Boden, sonst Boden)
+const partZ0 = pg => pg.pv.zb || 0;   // Underside (object: height above floor, otherwise floor)
 const partName0 = pt => pt.kind === 'obj' && pt.name ? pt.name : null;
-/* Wand als Linienzug (ab 0.8): Anfang V0 = (x längs ab Ecke ref, d von der Wand), Stücke mit Länge l und
-   Richtung a (Grad zur Bezugswand: 0 = längs von Ecke a nach b, 90 = quer in den Raum), weitere Stücke in pt.segs.
-   Die gezeichnete Linie ist eine Wandseite, die Stärke t liegt auf einer Seite (pt.side 'L'/'R' zur Laufrichtung).
-   Alte Wände (0.7, ein Rechteck) ergeben mit den Vorgaben dieselbe Lage. */
+/* Wall as polyline (since 0.8): start V0 = (x along from corner ref, d from the wall), pieces with length l and
+   direction a (degrees to the reference wall: 0 = along from corner a to b, 90 = across into the room), further pieces in pt.segs.
+   The drawn line is one face of the wall, the thickness t lies on one side (pt.side 'L'/'R' relative to the direction of travel).
+   Old walls (0.7, one rectangle) give the same position with the defaults. */
 const partWallDefA = pt => pt.ref === 'b' ? 180 : 0;
 const partSideL = pt => pt.side ? pt.side === 'L' : pt.ref !== 'b';
 function partSegs(pt) {
@@ -74,7 +74,7 @@ function partGeomWall(r, pt) {
   const V = [add(g.at(s0), mul(inw, pv.d))], D = [], N = [];
   segs.forEach(s => { const d = partDir(g, inw, s.a); D.push(d); N.push(mul(partLeft(g, inw, s.a), sd)); V.push(add(V[V.length - 1], mul(d, s.l))); });
   const n = segs.length;
-  const W = V.map((v, k) => {   // Gegenseite mit Gehrung
+  const W = V.map((v, k) => {   // Opposite side with mitre
     if (k === 0) return add(v, mul(N[0], t));
     if (k === n) return add(v, mul(N[n - 1], t));
     const c = dot(N[k - 1], N[k]);
@@ -90,25 +90,25 @@ function partGeomWall(r, pt) {
 }
 const partName = (r, pt) => partName0(pt) || PART_KINDS[pt.kind] + ' ' + ((r.parts || []).filter(x => x.kind === pt.kind).indexOf(pt) + 1);
 const partOrder = pt => pt.kind === 'slope' ? ['l', 't', 'd', 'x', 'z0', 'z1'] : pt.kind === 'obj' ? ['l', 't', 'h', 'd', 'x', 'zb'] : pt.kind === 'wall' ? ['l'].concat((pt.segs || []).map(sg => 'S' + sg.id + '_l'), ['t', 'd', 'x']) : ['l', 't', 'd', 'x'];
-// alle Felder eines Einbaus für Listen (Maßliste, geschätzt): bei Wänden mit Richtung je Stück und Höhe
-const partListKeys = pt => pt.kind === 'wall' ? ['l', 'a'].concat(...(pt.segs || []).map(sg => ['S' + sg.id + '_l', 'S' + sg.id + '_a']), ['t', 'd', 'x', 'h']) : partOrder(pt).concat(pt.kind === 'col' ? ['h'] : []);   // Objekt: h und zb stehen schon in partOrder
-// Ebene der Unterseite einer Schräge (steigt längs der Bezugswand von z0 nach z1)
+// all fields of a built-in for lists (dimension list, estimated): for walls with direction per piece, and height
+const partListKeys = pt => pt.kind === 'wall' ? ['l', 'a'].concat(...(pt.segs || []).map(sg => ['S' + sg.id + '_l', 'S' + sg.id + '_a']), ['t', 'd', 'x', 'h']) : partOrder(pt).concat(pt.kind === 'col' ? ['h'] : []);   // Object: h and zb are already in partOrder
+// Plane of the underside of a slope (rises along the reference wall from z0 to z1)
 function partPlane(pg, pt) {
   const {pv, g, s0} = pg, k = (pv.z1 - pv.z0) / pv.l;
   return {A: k * g.d[0], B: k * g.d[1], C: pv.z0 - k * (dot(g.a, g.d) + s0), part: pt.id};
 }
-// für roof.js: Schrägen als zusätzliche Ebenen im Rechteck
+// for roof.js: slopes as additional planes within the rectangle
 function partSlopes(r) {
   return (r.parts || []).filter(pt => pt.kind === 'slope' && pt.wall < r.walls.length).map(pt => { const pg = partGeom(r, pt); return {pt, F: pg.F, pl: partPlane(pg, pt)}; });
 }
-// Teil eines Polygons im konvexen Polygon F
+// Part of a polygon inside the convex polygon F
 function clipConvex(poly, F) {
   const Q = polyArea(F) < 0 ? F.slice().reverse() : F;
   let q = poly;
   Q.forEach((p, k) => { if (!q.length) return; const e = sub(Q[(k + 1) % Q.length], p); q = clipHalf(q, e[1], -e[0], e[0] * p[1] - e[1] * p[0]); });
   return okPoly(q);
 }
-// für roof.js: Abzüge von Fläche, Höhenbereichen und Volumen
+// for roof.js: deductions from area, height ranges and volume
 function partDeduct(r, pcs, top) {
   const out = {area: 0, a1: 0, a15: 0, a2: 0, vol: 0, list: []};
   (r.parts || []).forEach(pt => {
@@ -128,7 +128,7 @@ function partDeduct(r, pcs, top) {
   });
   return out;
 }
-// Höhe der Decke über der Mitte eines Einbaus (Schätzwert für „bis Decke“)
+// Height of the ceiling above the centre of a built-in (estimate for "up to the ceiling")
 function partTopZ(r, pt) {
   const rf = roomRoof(r), pg = partGeom(r, pt), c = polyCentroidA(pg.Fs[0]);
   const z = roofZ(rf, c, rf.pieces0);
@@ -137,7 +137,7 @@ function partTopZ(r, pt) {
 function partField(r, pt, b) {
   const nm = partName(r, pt), wn = wallName(r, pt.wall), ref = pt.ref || 'a', e = PART_EST[pt.kind] || {};
   const la = refLetter(r, pt.wall, 'a'), lb = refLetter(r, pt.wall, 'b');
-  if (pt.kind === 'wall') {   // Linienzug: Stück 1 = l/a am Einbau, weitere Stücke S<id>_l / S<id>_a
+  if (pt.kind === 'wall') {   // Polyline: piece 1 = l/a on the built-in, further pieces S<id>_l / S<id>_a
     const m = /^(?:S([^_]+)_)?(l|a)$/.exec(b);
     if (m) {
       const sgs = partSegs(pt), k = m[1] ? sgs.findIndex(q => q.id === m[1]) : 0; if (k < 0) return null;
@@ -157,7 +157,7 @@ function partField(r, pt, b) {
   if (b === 'zb' && pt.kind !== 'obj') return null;
   if ((b === 'z0' || b === 'z1') && pt.kind !== 'slope') return null;
   if (b === 'h' && (pt.kind === 'slope' || pt.kind === 'void')) return null;
-  if (pt.kind === 'obj') {   // Objekt: Länge längs, Breite quer, Höhe, Höhe über Boden
+  if (pt.kind === 'obj') {   // Object: length along, width across, height, height above floor
     const LO = {l: ['Länge längs Wand ' + wn, 'Länge'], t: ['Breite quer zur Wand', 'Breite'], h: ['Höhe', 'Höhe'], zb: ['Höhe über Boden (Unterkante)', 'über Boden'], x: L && L, d: L && L}[b];
     if (b === 'zb') return {kind: 'len', label: nm + ': ' + LO[0], short: LO[1], get: () => pt.zb, set: m => { pt.zb = m; }, est: () => pt.zbE != null ? pt.zbE : 0};
     if (LO && LO[0]) return {kind: 'len', label: nm + ': ' + LO[0], short: LO[1], get: () => pt[b], set: m => { pt[b] = m; }, est: () => pt[b + 'E'] != null ? pt[b + 'E'] : e[b] != null ? e[b] : partVals(pt)[b]};
@@ -171,8 +171,8 @@ function partNextField(r, pt, cur) {
   return null;
 }
 
-/* ---------- Einbauten anlegen, wählen, ziehen ---------- */
-// Tipp mit Werkzeug „Einbau“: Rechteck mittig auf den Punkt, Bezug = nächste Wand und nächste Ecke
+/* ---------- Built-ins: create, select, drag ---------- */
+// Tap with the "built-in" tool: rectangle centred on the point, reference = nearest wall and nearest corner
 function addPartAt(r, w, kind) {
   const pts = solveRoom(r).pts, n = pts.length; let best = null;
   pts.forEach((a, i) => { const sd = segDist(w, a, pts[(i + 1) % n]); if (!best || sd.d < best.d) best = {i, d: sd.d}; });
@@ -206,7 +206,7 @@ function partHit(r, p) {
 function startPartDrag(h, p0) {
   const r = roomById(h.room), pt = r && (r.parts || []).find(x => x.id === h.id); if (!pt) return null;
   const pg = partGeom(r, pt);
-  if (h.vtx) {   // Knickpunkt einer Wand: Länge und Richtung des Stücks davor (nur Schätzwerte)
+  if (h.vtx) {   // Kink point of a wall: length and direction of the piece before it (estimates only)
     const s = pg.segs[h.vtx - 1];
     if (!s.estL && !s.estA) { toast('Länge und Richtung dieses Stücks sind gemessen (🔒). Zum Ändern einen Wert löschen.'); return null; }
     return {kind: 'dragPartVtx', room: r.id, id: pt.id, vtx: h.vtx, w0: s2w(p0), g: pg.g, inw: pg.fr.inw};
@@ -221,7 +221,7 @@ function startPartDrag(h, p0) {
   return {kind: 'dragPart', room: r.id, id: pt.id, w0: s2w(p0), x0: pg.pv.x, d0: pg.pv.d, g: pg.g, inw: pg.fr.inw, fx, fd};
 }
 const normDeg = a => { a = ((a % 360) + 360) % 360; return a > 180 + 1e-9 ? a - 360 : a; };
-// Richtung (Grad zur Bezugswand) und Länge eines Stücks von A nach B, mit Fang auf 45° und 5 cm
+// Direction (degrees to the reference wall) and length of a piece from A to B, with snap to 45° and 5 cm
 function partSegFrom(g, inw, A, B, snap) {
   const v = sub(B, A); let a = Math.atan2(dot(v, inw), dot(v, g.d)) / DEG, l = Math.hypot(v[0], v[1]);
   if (snap) { const q = Math.round(a / 45) * 45; if (Math.abs(a - q) < 8) a = q; l = Math.round(l * 20) / 20; }
@@ -248,25 +248,25 @@ function partDragMove(p) {
   draw();
 }
 
-/* ---------- Wand als Linienzug zeichnen (Werkzeug „Einbau“, Art Wand) ---------- */
+/* ---------- Drawing a wall as a polyline ("built-in" tool, kind wall) ---------- */
 function setPartKind(k) {
   UI.partKind = k;
   if (TOOLSTATE && TOOLSTATE.kind === 'pwall' && k !== 'wall') TOOLSTATE = null;
   toast(k === 'wall' ? 'Wand: Anfang und jeden Knick antippen, zum Schluss den letzten Punkt noch einmal antippen oder „Fertig“' : PART_KINDS[k] + ': in den Raum tippen, wo sie liegt');
 }
-// Punkt mit Fang: auf die Raumwand (nahe dran), 45° zur nächsten Wand, Längen in 5 cm
+// Point with snap: onto the room wall (when close), 45° to the nearest wall, lengths in 5 cm
 function snapPWall(r, w, last) {
   if (!snapOn()) return w;
   const pts = solveRoom(r).pts, n = pts.length, tol = 14 / V.s;
   let best = null; pts.forEach((a, i) => { const sd = segDist(w, a, pts[(i + 1) % n]); if (!best || sd.d < best.d) best = {i, d: sd.d}; });
   const fr = wallFrame(r, best.i), g = fr.g;
-  if (!last) {   // Anfang: auf die Wand oder 5-cm-Raster in Wandrichtung
+  if (!last) {   // Start: on the wall or on a 5 cm grid in the wall direction
     const s = clamp(Math.round(dot(sub(w, g.a), g.d) * 20) / 20, 0, g.L), d = best.d < tol ? 0 : Math.round((dot(w, fr.inw) - fr.c) * 20) / 20;
     return add(g.at(s), mul(fr.inw, d));
   }
   const T = TOOLSTATE, f0 = T && T.fr ? T.fr : fr, q = partSegFrom(f0.g, f0.inw, last, w, true), dir = partDir(f0.g, f0.inw, q.a);
   let e = add(last, mul(dir, q.l));
-  if (best.d < tol) {   // Ende auf einer Raumwand: Strahl bis zur Wand
+  if (best.d < tol) {   // End on a room wall: ray up to the wall
     const a = pts[best.i], b = pts[(best.i + 1) % n], wd = sub(b, a), den = dir[0] * wd[1] - dir[1] * wd[0];
     if (Math.abs(den) > 1e-6) { const tt = ((a[0] - last[0]) * wd[1] - (a[1] - last[1]) * wd[0]) / den; if (tt > 0.02) { const hp = add(last, mul(dir, tt)); if (dist(hp, w) < tol * 2) e = hp; } }
   }
@@ -317,8 +317,8 @@ function drawPWallTool(T) {
   if (B && A0) { const L = dist(A0, B), q = w2s(B); if (L > 0.01) label('≈' + fmt(L, 2) + ' m', q[0] + 14, q[1] - 14, {size: 12, align: 'left', bg: '#fff'}); }
 }
 
-/* ---------- Einbauten zeichnen (Grundriss) ---------- */
-function partDim(A, B, txt, col, fixed) {   // Maßlinie zwischen zwei Weltpunkten
+/* ---------- Drawing built-ins (plan) ---------- */
+function partDim(A, B, txt, col, fixed) {   // Dimension line between two world points
   const a = w2s(A), b = w2s(B); if (dist(a, b) < 4) return;
   ctx.save(); ctx.setLineDash([]); ctx.strokeStyle = col; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
@@ -341,15 +341,15 @@ function drawPartsPlan(r, selected) {
       ctx.fillStyle = pv.h != null && pv.h <= 1.5 ? '#ebe7df' : '#d9d4ca'; ctx.fill();
       if (pt.kind === 'col') { ctx.beginPath(); ctx.moveTo(S[0][0], S[0][1]); ctx.lineTo(S[2][0], S[2][1]); ctx.moveTo(S[1][0], S[1][1]); ctx.lineTo(S[3][0], S[3][1]); ctx.strokeStyle = 'rgba(95,87,76,.55)'; ctx.lineWidth = 1; ctx.stroke(); }
       ctx.beginPath(); poly(S); ctx.strokeStyle = col; ctx.lineWidth = isSel || act ? 2.5 : 1.6; ctx.stroke();
-    } else if (pt.kind === 'obj') {   // Objekt: Umriss, Höhe und Unterkante als Text
+    } else if (pt.kind === 'obj') {   // Object: outline, height and underside as text
       ctx.fillStyle = pg.pv.zb > 0.005 ? 'rgba(11,114,133,.05)' : 'rgba(11,114,133,.12)'; ctx.fill();
-      if (pg.pv.zb > 0.005) ctx.setLineDash([8, 4]);   // schwebt: gestrichelt (wie oberhalb der Schnittebene)
+      if (pg.pv.zb > 0.005) ctx.setLineDash([8, 4]);   // floating: dashed (as above the cutting plane)
       ctx.strokeStyle = col; ctx.lineWidth = isSel || act ? 2.5 : 1.6; ctx.stroke(); ctx.setLineDash([]);
     } else if (pt.kind === 'void') {
       ctx.fillStyle = 'rgba(194,37,92,.06)'; ctx.fill();
       ctx.setLineDash([7, 4]); ctx.strokeStyle = col; ctx.lineWidth = isSel || act ? 2.5 : 1.5; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(S[0][0], S[0][1]); ctx.lineTo(S[2][0], S[2][1]); ctx.moveTo(S[1][0], S[1][1]); ctx.lineTo(S[3][0], S[3][1]); ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
-    } else {   // Schräge: Pfeil steigt von z0 nach z1
+    } else {   // Slope: arrow rises from z0 to z1
       ctx.fillStyle = 'rgba(43,138,62,.08)'; ctx.fill();
       ctx.setLineDash([10, 3, 2, 3]); ctx.strokeStyle = col; ctx.lineWidth = isSel || act ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([]);
       const lo = pv.z0 <= pv.z1, a = w2s(lerp(pg.R[lo ? 0 : 1], pg.R[lo ? 3 : 2], .5)), b = w2s(lerp(pg.R[lo ? 1 : 0], pg.R[lo ? 2 : 3], .5));
@@ -367,11 +367,11 @@ function drawPartsPlan(r, selected) {
     const c = w2s(polyCentroidA(pg.F)), wpx = pv.l * V.s, tpx = pv.t * V.s;
     const big = Math.min(wpx, tpx) > 22 && Math.max(wpx, tpx) > 60, q0 = sv2(inw), cl = big ? c : [c[0] + q0[0] * (tpx / 2 + 12), c[1] + q0[1] * (tpx / 2 + 12)];
     if (big || isSel || V.s > 60) label(partName(r, pt), cl[0], cl[1] - (pt.kind === 'slope' || pt.kind === 'obj' ? 7 : 0), {size: 10, weight: 700, color: col, bg: 'rgba(255,253,249,.85)'});
-    if (pt.kind === 'obj' && (big || isSel || V.s > 60)) {   // Höhe und Unterkante
+    if (pt.kind === 'obj' && (big || isSel || V.s > 60)) {   // Height and underside
       const hs = (pv.est.h ? '≈' : '') + fmt(pv.h != null ? pv.h : 0, 2), zs = pv.zb > 0.005 || !pv.est.zb ? ' · UK ' + (pv.est.zb ? '≈' : '') + fmt(pv.zb, 2) : '';
       label('h ' + hs + zs, cl[0], cl[1] + 8, {size: 9, weight: 500, italic: pv.est.h, color: pv.est.h ? '#8f8f94' : '#1c6fd1', bg: 'rgba(255,253,249,.85)'});
     }
-    // Maße: feste immer, geschätzte bei gewähltem Einbau
+    // Dimensions: fixed always, estimated when the built-in is selected
     const show = k => isSel || act || (mv(pt[k]) != null);
     const txt = k => mv(pt[k]) != null ? (pt[k] && pt[k].src === 'lock' ? '🔒' : '') + fmtM(mv(pt[k])) : '≈' + fmt(pv[k], 2);
     const dc = mv(pt.x) != null || mv(pt.d) != null ? '#1c6fd1' : '#1c6fd1';
@@ -385,7 +385,7 @@ function drawPartsPlan(r, selected) {
   });
 }
 
-// Wand als Linienzug: Fläche, Maße je Stück, Anfang (x, d), Stärke am Ende, Knickpunkte zum Ziehen
+// Wall as polyline: area, dimensions per piece, start (x, d), thickness at the end, kink points for dragging
 function drawPartWallPlan(r, pt, pg, isSel, act, col) {
   const pv = pg.pv, g = pg.g, inw = pg.fr.inw, S = pg.F.map(w2s), Vs = pg.V.map(w2s), n = pg.segs.length;
   ctx.save();
@@ -393,7 +393,7 @@ function drawPartWallPlan(r, pt, pg, isSel, act, col) {
   ctx.save(); ctx.clip(); ctx.beginPath(); const bb = S.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [1e9, 1e9, -1e9, -1e9]);
   for (let k = bb[0] - (bb[3] - bb[1]); k < bb[2]; k += 7) { ctx.moveTo(k, bb[3]); ctx.lineTo(k + (bb[3] - bb[1]), bb[1]); } ctx.strokeStyle = 'rgba(95,87,76,.28)'; ctx.lineWidth = 0.8; ctx.stroke(); ctx.restore();
   ctx.beginPath(); poly(S); ctx.strokeStyle = col; ctx.lineWidth = isSel || act ? 2.5 : 1.6; ctx.lineJoin = 'miter'; ctx.stroke();
-  // Name neben dem längsten Stück
+  // Name next to the longest piece
   let kL = 0; pg.segs.forEach((s, k) => { if (s.l > pg.segs[kL].l) kL = k; });
   const mL = lerp(pg.V[kL], pg.V[kL + 1], .5), tpx = pv.t * V.s, segPx = pg.segs[kL].l * V.s;
   if (isSel || V.s > 60 || segPx > 90) { const inside = tpx > 14 && segPx > 70, q = w2s(add(mL, mul(pg.N[kL], inside ? pv.t / 2 : -(14 / V.s)))); label(partName(r, pt), q[0], q[1], {size: 10, weight: 700, color: col, bg: inside ? 'rgba(235,231,223,.92)' : 'rgba(255,253,249,.85)', rot: readableRot(...sub(Vs[kL + 1], Vs[kL]))}); }
@@ -401,14 +401,14 @@ function drawPartWallPlan(r, pt, pg, isSel, act, col) {
   const show = m => isSel || act || mv(m) != null;
   const txt = (m, v) => mv(m) != null ? lk(m) + fmtM(mv(m)) : '≈' + fmt(v, 2);
   const dc = '#1c6fd1';
-  // Anfang: Abstand von der Wand und längs ab Ecke
+  // Start: distance from the wall and along from the corner
   const V0 = pg.V[0], sc = pt.ref === 'b' ? g.L : 0;
   if (show(pt.d) && pv.d > 0.005) partDim(g.at(pg.s0), V0, txt(pt.d, pv.d), dc, mv(pt.d) != null);
-  if (show(pt.x) && Math.abs(pg.s0 - sc) > 0.005) {   // Maßlinie neben der Linie, nicht in der Wandstärke
+  if (show(pt.x) && Math.abs(pg.s0 - sc) > 0.005) {   // Dimension line next to the line, not inside the wall thickness
     const o = (dot(pg.N[0], inw) > 0.3 ? -1 : 1) * 12 / V.s, dd = pv.d + o < 0 ? pv.d + 12 / V.s : pv.d + o;
     partDim(add(g.at(sc), mul(inw, dd)), add(g.at(pg.s0), mul(inw, dd)), txt(pt.x, pv.x), dc, mv(pt.x) != null);
   }
-  // Längen der Stücke (auf der Seite der Stärke, außen) und Richtung
+  // Lengths of the pieces (on the thickness side, outside) and direction
   pg.segs.forEach((s, k) => {
     if (show(s.o.l) && s.l * V.s > 26) { const off = pv.t + 14 / V.s; partDim(add(pg.V[k], mul(pg.N[k], off)), add(pg.V[k + 1], mul(pg.N[k], off)), txt(s.o.l, s.l), dc, mv(s.o.l) != null); }
     if ((isSel || act || mv(s.o.a) != null) && s.l * V.s > 40) {
@@ -416,9 +416,9 @@ function drawPartWallPlan(r, pt, pg, isSel, act, col) {
       label((mv(s.o.a) != null ? lk(s.o.a) : '≈') + fmt(s.a, 1) + '°', q[0], q[1], {size: 9, weight: mv(s.o.a) != null ? 600 : 400, italic: mv(s.o.a) == null, color: mv(s.o.a) != null ? dc : '#8f8f94', bg: 'rgba(255,253,249,.85)'});
     }
   });
-  // Stärke am Ende
+  // Thickness at the end
   if (show(pt.t) && tpx > 12) { const D = pg.D[n - 1], A = add(pg.V[n], mul(D, 14 / V.s)); partDim(A, add(A, mul(pg.N[n - 1], pv.t)), txt(pt.t, pv.t), dc, mv(pt.t) != null); }
-  // Anfang markieren und Knickpunkte zum Ziehen
+  // Mark the start and kink points for dragging
   if (isSel || act) {
     ctx.beginPath(); ctx.arc(Vs[0][0], Vs[0][1], 4, 0, 7); ctx.fillStyle = col; ctx.fill();
     for (let k = 1; k <= n; k++) { const q = Vs[k], s = pg.segs[k - 1]; ctx.beginPath(); ctx.arc(q[0], q[1], 8, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = !s.estL && !s.estA ? '#adb5bd' : SEL_COL; ctx.lineWidth = 2.5; ctx.stroke(); }
@@ -426,18 +426,18 @@ function drawPartWallPlan(r, pt, pg, isSel, act, col) {
   ctx.restore();
 }
 
-/* ---------- Einbauten: Seitenleiste ---------- */
+/* ---------- Built-ins: side panel ---------- */
 function partCard(r, pt, sec) {
   const p = 'e:' + r.id + ':' + pt.id + ':', ref = pt.ref || 'a';
   let h = '<div class="card sel"><h3>' + esc(partName(r, pt)) + '<button class="btn" data-act="' + (sec ? 'sdesel' : 'desel') + '">✕</button></h3>';
   h += '<div class="row"><div class="seg wrap">' + Object.keys(PART_KINDS).map(k => '<button data-act="pkind:' + pt.id + ':' + k + '" class="' + (pt.kind === k ? 'on' : '') + '">' + PART_KINDS[k] + '</button>').join('') + '</div></div>';
-  if (pt.kind === 'obj') {   // Objekt: Name und Form
+  if (pt.kind === 'obj') {   // Object: name and shape
     h += '<div class="row"><label>Name</label><input class="txt" data-in="partName" data-id="' + pt.id + '" value="' + esc(pt.name || '') + '" placeholder="z. B. Kamin, Schrank" style="width:160px"></div>';
     h += '<div class="row"><label>Form</label><div class="seg">' + Object.keys(PART_SHAPES).map(k => '<button data-act="pshape:' + pt.id + ':' + k + '" class="' + ((pt.shape || 'box') === k ? 'on' : '') + '">' + PART_SHAPES[k] + '</button>').join('') + '</div></div>';
   }
   h += '<div class="row"><label>Bezugswand</label><select class="txt" style="width:120px" data-in="partWall" data-id="' + pt.id + '">' + r.walls.map((w, i) => '<option value="' + i + '"' + (i === pt.wall ? ' selected' : '') + '>' + wallName(r, i) + '</option>').join('') + '</select></div>';
   h += '<div class="row"><label>Abstand längs ab</label><div class="seg">' + ['a', 'b'].map(k => '<button data-act="pref:' + pt.id + ':' + k + '" class="' + (ref === k ? 'on' : '') + '">Ecke ' + refLetter(r, pt.wall, k) + '</button>').join('') + '</div></div>';
-  if (pt.kind === 'wall') {   // Linienzug
+  if (pt.kind === 'wall') {   // Polyline
     const sgs = partSegs(pt);
     sgs.forEach((sg, k) => {
       h += '<div class="row" style="margin-top:6px"><label><b>Stück ' + (k + 1) + '</b>' + (k === 0 ? ' (ab Anfang)' : '') + '</label>' + (k > 0 ? '<button class="btn sm" data-act="pdelseg:' + pt.id + ':' + sg.id + '">✕ Stück weg</button>' : '') + '</div>';
@@ -464,11 +464,11 @@ function partListHtml(r) {
     : '<div class="note">Werkzeug „Einbau“ wählen und in den Raum tippen: Innenwand, Stütze, Schräge (z. B. unter der Treppe) oder Bodenöffnung (Treppenauge, Luftraum).</div>';
   return h + '</div>';
 }
-// Aktionen aus der Seitenleiste; true = erledigt
+// Actions from the side panel; true = done
 function partAct(k, x, y, r) {
   if (!r) return false;
   const pt = (r.parts || []).find(q => q.id === x);
-  if (k === 'paddseg' && pt) {   // weiteres Stück am Ende, rechtwinklig weiter (Richtung schätzen)
+  if (k === 'paddseg' && pt) {   // further piece at the end, continuing at a right angle (direction estimated)
     const sgs = partSegs(pt), last = sgs[sgs.length - 1];
     pt.segs = pt.segs || []; const sg = {id: uid(), l: null, lE: PART_EST.wall.l, a: null, aE: normDeg(last.a + (partSideL(pt) ? -90 : 90))};
     pt.segs.push(sg); UI.active = 'e:' + r.id + ':' + pt.id + ':S' + sg.id + '_l';
@@ -512,7 +512,7 @@ function partAct(k, x, y, r) {
   if (k === 'routf') { r.outF = +y; commit(); renderAll(); return true; }
   return false;
 }
-// Wand (Linienzug) auf eine andere Bezugswand oder Ecke beziehen: Lage bleibt, Anfang = Ende näher an der Ecke
+// Refer a wall (polyline) to another reference wall or corner: position stays, start = the end closer to the corner
 function partWallReref(r, pt, wi, ref) {
   const pg = partGeom(r, pt), fr = wallFrame(r, wi), g = fr.g, c = ref === 'b' ? g.L : 0;
   let P = pg.V.slice();
@@ -520,7 +520,7 @@ function partWallReref(r, pt, wi, ref) {
   const sideL = partSideL(pt), olds = partSegs(pt);
   if (rev) P = P.reverse();
   const r3 = v => Math.round(v * 1000) / 1000, sq = P.slice(1).map((q, k) => partSegFrom(g, fr.inw, P[k], q, false));
-  // Messwerte der Längen wandern mit ihrem Stück, Richtungen werden Schätzwerte (neue Bezugswand)
+  // Measured lengths move with their piece, directions become estimates (new reference wall)
   const ls = olds.map(s => s.o.l); if (rev) ls.reverse();
   const keepA = wi === pt.wall && !rev;
   const as = olds.map(s => s.o.a);
@@ -543,7 +543,7 @@ function partWallChange(r, id, v) {
   commit(); renderAll();
 }
 
-/* ---------- Einbauten und Dachfenster im Schnitt ---------- */
+/* ---------- Built-ins and roof windows in the section ---------- */
 function drawPartsSection(r, pr, D) {
   const {ln, W} = pr, {X, Z, tlab} = D;
   const hitT = F => sectionHitT(ln, W, F);
@@ -561,7 +561,7 @@ function drawPartsSection(r, pr, D) {
       label(partName(r, pt), X((ta + tb) / 2), Z(0) + 0.11 * D.s, {size: 10, weight: 700, color: col, bg: 'rgba(255,253,249,.9)'});
       secHits.push({own, poly: [[X(ta), Z(0)], [X(tb), Z(0)], [X(tb), Z(0) + 0.22 * D.s], [X(ta), Z(0) + 0.22 * D.s]], score: 2});
     } else {
-      const zb = partZ0(pg), zt = pt.kind === 'obj' && pg.pv.h != null ? zb + pg.pv.h : Math.min(pg.pv.h != null ? zb + pg.pv.h : Infinity, segsEval(pr.prof, (ta + tb) / 2)), z1 = isFinite(zt) ? zt : pr.maxZ;   // Objekt: wie gemessen, auch wenn es in die Schräge ragt
+      const zb = partZ0(pg), zt = pt.kind === 'obj' && pg.pv.h != null ? zb + pg.pv.h : Math.min(pg.pv.h != null ? zb + pg.pv.h : Infinity, segsEval(pr.prof, (ta + tb) / 2)), z1 = isFinite(zt) ? zt : pr.maxZ;   // Object: as measured, even if it sticks into the slope
       const P4 = [[X(ta), Z(zb)], [X(tb), Z(zb)], [X(tb), Z(z1)], [X(ta), Z(z1)]], obj = pt.kind === 'obj';
       ctx.beginPath(); poly(P4); ctx.fillStyle = obj ? 'rgba(11,114,133,.16)' : '#d9d4ca'; ctx.fill(); ctx.save(); ctx.clip();
       ctx.beginPath(); for (let k = -400; k < 400; k += 8) { ctx.moveTo(X(ta) + k, Z(zb)); ctx.lineTo(X(ta) + k + 400, Z(zb) - 400); } ctx.strokeStyle = obj ? 'rgba(11,114,133,.3)' : 'rgba(95,87,76,.35)'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
@@ -573,7 +573,7 @@ function drawPartsSection(r, pr, D) {
     }
     ctx.restore();
   }
-  // Schrägen: Beschriftung der Unterseite (die Linie selbst gehört zum Profil)
+  // Slopes: label of the underside (the line itself belongs to the profile)
   pr.prof.forEach(sg => {
     if (!sg.pl || !sg.pl.part || (sg.t1 - sg.t0) * D.s < 30) return;
     const pt = (r.parts || []).find(q => q.id === sg.pl.part); if (!pt) return;
@@ -581,14 +581,14 @@ function drawPartsSection(r, pr, D) {
     label(partName(r, pt), X(m[0]), Z(m[1]) + 14, {size: 10, weight: 700, color: PART_COL.slope, bg: 'rgba(255,253,249,.9)'});
     secHits.push({own, a: [X(sg.t0), Z(sg.z0)], b: [X(sg.t1), Z(sg.z1)]});
   });
-  // Dachfenster: in der Dachfläche, wo der Schnitt sie trifft (sitzt in der Dachstärke)
+  // Roof windows: in the roof plane, where the section hits them (sits in the roof thickness)
   roofWinSection(r, pr).forEach(({o, quads, segs}) => {
     const own = {kind: 'opening', id: o.id}, sel = UI.ssel && UI.ssel.kind === 'opening' && UI.ssel.id === o.id;
     ctx.save();
     quads.forEach(qw => {
       const q = qw.map(v => [X(v[0]), Z(v[1])]);
       ctx.beginPath(); poly(q); ctx.fillStyle = sel ? 'rgba(232,89,12,.25)' : 'rgba(77,171,247,.45)'; ctx.fill(); ctx.strokeStyle = sel ? SEL_COL : '#1c7ed6'; ctx.lineWidth = sel ? 2.4 : 1.4; ctx.stroke();
-      const m0 = lerp(q[0], q[3], .5), m1 = lerp(q[1], q[2], .5); ctx.beginPath(); ctx.moveTo(m0[0], m0[1]); ctx.lineTo(m1[0], m1[1]); ctx.lineWidth = 1; ctx.stroke();   // Glasebene
+      const m0 = lerp(q[0], q[3], .5), m1 = lerp(q[1], q[2], .5); ctx.beginPath(); ctx.moveTo(m0[0], m0[1]); ctx.lineTo(m1[0], m1[1]); ctx.lineWidth = 1; ctx.stroke();   // Glass plane
       secHits.push({own, a: q[0], b: q[1]}); secHits.push({own, poly: q, score: 2});
     });
     ctx.restore();
@@ -596,29 +596,29 @@ function drawPartsSection(r, pr, D) {
     tlab(openingName(r, o) + ' UK ' + (mv(o.sill) == null ? '≈' : '') + fmtM(rg.z0), A[0], A[1] + 22, 'o:' + r.id + ':' + o.id + ':sill', own, mv(o.sill) == null, 'center', '#1c7ed6', 11);
   });
 }
-// Strecken [t0, t1] zusammenfassen, die aneinander stoßen
+// Merge segments [t0, t1] that touch each other
 function mergeIv(ivs) {
   const out = [];
   ivs.slice().sort((a, b) => a[0] - b[0]).forEach(iv => { const l = out[out.length - 1]; if (l && iv[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], iv[1]); else out.push(iv.slice()); });
   return out;
 }
-// Dachfenster im Schnitt: Vierecke [t, z] durch die Dachstärke
+// Roof windows in the section: quadrilaterals [t, z] through the roof thickness
 function roofWinSection(r, pr) {
   const out = [];
   r.openings.forEach(o => {
     if (o.type !== 'roofwin') return;
     const rg = roofWinGeom(r, o), iv = sectionHitT(pr.ln, pr.W, rg.Q); if (!iv) return;
-    const segs = clipSegs(pr.prof0, iv[0], iv[1]).filter(sg => sg.pl && sg.pl.wall === o.wall && !sg.pl.dormer && !sg.pl.part && !sg.pl.beam); if (!segs.length) return;   // nur in der Dachfläche seiner Wand
+    const segs = clipSegs(pr.prof0, iv[0], iv[1]).filter(sg => sg.pl && sg.pl.wall === o.wall && !sg.pl.dormer && !sg.pl.part && !sg.pl.beam); if (!segs.length) return;   // only in the roof plane of its wall
     const th = Math.max(roofTh(r, o.wall), 0.04);
     out.push({o, segs, quads: segs.map(sg => { const a = [sg.t0, sg.z0], b = [sg.t1, sg.z1], d = norm(sub(b, a)), n = [-d[1], d[0]]; return [a, b, add(b, mul(n, th)), add(a, mul(n, th))]; })});
   });
   return out;
 }
-// Strecke t0..t1 des Schnitts im konvexen Polygon F (oder null)
+// Segment t0..t1 of the section inside the convex polygon F (or null)
 function sectionHitT(ln, W, F) {
   const Q = polyArea(F) < 0 ? F.slice().reverse() : F; let t0 = 0, t1 = W;
   for (let k = 0; k < Q.length; k++) {
-    const a = Q[k], b = Q[(k + 1) % Q.length], e = sub(b, a), nIn = [-e[1], e[0]];   // innen links
+    const a = Q[k], b = Q[(k + 1) % Q.length], e = sub(b, a), nIn = [-e[1], e[0]];   // inside left
     const f0 = dot(sub(ln.S, a), nIn), fu = dot(ln.u, nIn);
     if (Math.abs(fu) < 1e-12) { if (f0 < 0) return null; continue; }
     const t = -f0 / fu; if (fu > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
@@ -626,7 +626,7 @@ function sectionHitT(ln, W, F) {
   return t1 - t0 > 1e-4 ? [t0, t1] : null;
 }
 
-/* ---------- Dachflächenfenster ---------- */
+/* ---------- Roof windows ---------- */
 function roofWinGeom(r, o) {
   const sp = openingSpan(r, o), fr = wallFrame(r, o.wall), rv = roofVals(r, o.wall);
   const segs = rv ? rv.segs : profileSegs(EST.hk, EST.slope, [], 0.5), e = EST.roofwin;
@@ -663,14 +663,14 @@ function roofWinHit(r, o, p) {
   return pointInPoly(s2w(p), Q) || S.some((a, j) => segDist(p, a, S[(j + 1) % 4]).d < 9);
 }
 
-/* ---------- 3D: Einbauten und Dachfenster ---------- */
+/* ---------- 3D: built-ins and roof windows ---------- */
 function drawParts3D(r, line3) {
   (r.parts || []).forEach(pt => {
     if (!(pt.wall < r.walls.length)) return;
     const pg = partGeom(r, pt), F = pg.F;
-    own3(r, {kind: 'part', id: pt.id}, 1);   // antippbar in 3D (edit_3d.js)
+    own3(r, {kind: 'part', id: pt.id}, 1);   // tappable in 3D (edit_3d.js)
     if (pt.kind === 'void') { if (line3(F.map(p => [p[0], p[1], 0.002]), true)) { ctx.fillStyle = 'rgba(194,37,92,.12)'; ctx.fill(); ctx.setLineDash([5, 4]); ctx.strokeStyle = PART_COL.void; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); } return; }
-    if (pt.kind === 'slope') return;   // steckt im Raummodell
+    if (pt.kind === 'slope') return;   // is part of the room model
     const z0 = partZ0(pg), h = z0 + (pg.pv.h != null ? pg.pv.h : partTopZ(r, pt)), obj = pt.kind === 'obj', cyl = obj && pt.shape === 'cyl';
     const fs = obj ? 'rgba(11,114,133,.14)' : 'rgba(95,87,76,.16)', st = obj ? 'rgba(11,114,133,.75)' : 'rgba(95,87,76,.7)';
     for (let k = 0; k < F.length; k++) { const a = F[k], b = F[(k + 1) % F.length]; if (line3([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], h], [a[0], a[1], h]], true)) { ctx.fillStyle = fs; ctx.fill(); if (!cyl) { ctx.strokeStyle = st; ctx.lineWidth = 1; ctx.stroke(); } } }
@@ -680,7 +680,7 @@ function drawParts3D(r, line3) {
   own3(null);
 }
 
-/* ---------- Luftraum: Bodenöffnungen des Geschosses darüber (ab 0.8) ---------- */
+/* ---------- Void: floor openings of the storey above (since 0.8) ---------- */
 function floorAbove(fid) {
   const f = P.floors.find(x => x.id === fid); if (!f) return null;
   return P.floors.filter(x => (x.elev || 0) > (f.elev || 0) + 1e-6).sort((a, b) => (a.elev || 0) - (b.elev || 0))[0] || null;
@@ -704,7 +704,7 @@ function drawVoidsAbove() {
   });
 }
 
-/* ---------- Außenräume ---------- */
+/* ---------- Outdoor spaces ---------- */
 function outsideHtml(r) {
   const on = !!r.outside, f = r.outF || 0.25;
   let h = '<div class="row"><label>Art</label><div class="seg"><button data-act="routside:' + r.id + ':0" class="' + (on ? '' : 'on') + '">Innenraum</button><button data-act="routside:' + r.id + ':1" class="' + (on ? 'on' : '') + '">Außen</button></div></div>';

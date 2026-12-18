@@ -1,8 +1,8 @@
-/* MessApp – Zeichnen: 3D-Kontrollansicht
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – drawing: 3D check view
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
-/* ---------- 3D-Kontrollansicht ---------- */
+/* ---------- 3D check view ---------- */
 function fit3D() {
   const pts = []; let hmax = 2.5;
   let zmin = Infinity;
@@ -31,14 +31,14 @@ function proj3(B, p) {
   return [CW / 2 + xc / zc * foc, CH / 2 - yc / zc * foc, zc];
 }
 function roomMaxH(r) { const rf = roomRoof(r); return rf.sloped ? rf.maxZ : (isFinite(rf.top) ? rf.top : roomH(r)); }
-// Raumhülle räumlich: Wände bis unter die Decke, Decke aus dem Raummodell (Schrägen verschneiden sich, Gauben, Pfetten)
+// Room envelope in 3D: walls up to the ceiling, ceiling from the room model (slopes intersect, dormers, purlins)
 function drawRoof3D(r, line3) {
   const rf = roomRoof(r), n = rf.base.length, eye = camBasis().eye, ccw = polyArea(rf.base) > 0;
   if (rf.est) ctx.setLineDash([5, 4]);
   for (let i = 0; i < n; i++) {
     const a = rf.base[i], b = rf.base[(i + 1) % n], L = dist(a, b); if (L < 1e-6) continue;
     const d = mul(sub(b, a), 1 / L), prof = wallTopProfile(rf, a, b);
-    const inw = ccw ? [-d[1], d[0]] : [d[1], -d[0]];   // Innenseite zur Kamera: Klasse 2, sonst (von außen gesehen) Klasse 3
+    const inw = ccw ? [-d[1], d[0]] : [d[1], -d[0]];   // Inner side facing the camera: class 2, otherwise (seen from outside) class 3
     own3(r, {kind: 'wall', i}, dot(sub([eye[0], eye[1]], a), inw) > 0 ? 2 : 3);
     const Q = [[a[0], a[1], 0], [b[0], b[1], 0]].concat(prof.slice().reverse().map(q => { const p = add(a, mul(d, q[0])); return [p[0], p[1], q[1]]; }));
     if (line3(Q, true)) { ctx.fillStyle = 'rgba(155,149,138,.06)'; ctx.fill(); ctx.strokeStyle = 'rgba(120,114,104,.4)'; ctx.lineWidth = 1; ctx.stroke(); }
@@ -61,14 +61,14 @@ function drawRoof3D(r, line3) {
 function draw3D() {
   if (!CAM.init) fit3D();
   const B = camBasis();
-  PICK3 = []; OWN3 = null;   // antippbare Flächen (edit_3d.js)
+  PICK3 = []; OWN3 = null;   // tappable faces (edit_3d.js)
   const line3b = (pts, close) => {
     const q = pts.map(p => proj3(B, p)); if (q.some(x => !x)) return false;
     if (close) rec3(pts, q);
     ctx.beginPath(); poly(q, close); return true;
   };
   const line3 = line3b;
-  // Raster
+  // Grid
   const pts = []; visRooms().forEach(r => solveRoom(r).pts.forEach(p => pts.push(p)));
   if (pts.length) {
     const x0 = Math.floor(Math.min(...pts.map(p => p[0]))) - 1, x1 = Math.ceil(Math.max(...pts.map(p => p[0]))) + 1;
@@ -85,7 +85,7 @@ function draw3D() {
     if (line3(F, true)) { ctx.fillStyle = r.id === UI.room ? 'rgba(255,248,235,.9)' : 'rgba(250,248,244,.8)'; ctx.fill(); ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 2; ctx.stroke(); }
     drawRoof3D(r, line3);
     r.openings.forEach(o => {
-      if (o.type === 'dormer') return;   // Gauben stecken im Raummodell
+      if (o.type === 'dormer') return;   // Dormers are part of the room model
       own3(r, {kind: 'opening', id: o.id}, 1);
       if (o.type === 'roofwin') { const rg = roofWinGeom(r, o); if (line3(rg.Q3, true)) { ctx.fillStyle = 'rgba(77,171,247,.3)'; ctx.fill(); ctx.strokeStyle = '#1c7ed6'; ctx.lineWidth = 1.5; ctx.stroke(); } return; }
       const sp = openingSpan(r, o), g = sp.g;
@@ -96,8 +96,8 @@ function draw3D() {
         ctx.strokeStyle = o.type === 'window' ? '#1c7ed6' : '#8d6e63'; ctx.lineWidth = 1.5; ctx.stroke();
       }
     });
-    drawParts3D(r, line3);   // Einbauten (parts.js)
-    drawKehl3D(r, line3);    // Balken quer (kehl.js)
+    drawParts3D(r, line3);   // Built-ins (parts.js)
+    drawKehl3D(r, line3);    // Cross beams (kehl.js)
     r.sections.forEach(s => {
       const ln = sectionLine(r, s); if (!ln) return;
       own3(r, {kind: 'section', id: s.id}, 2);
@@ -110,6 +110,6 @@ function draw3D() {
     if (q) label(r.name, q[0], q[1], {size: 12, bg: 'rgba(255,255,255,.8)'});
   });
   own3(null);
-  drawSel3D();   // gewähltes Bauteil hervorheben (edit_3d.js)
+  drawSel3D();   // highlight the selected element (edit_3d.js)
   $('#status3').textContent = '3D · Bauteil antippen zum Bearbeiten, nochmal tippen wählt das dahinter · ein Finger dreht, zwei Finger zoomen und verschieben';
 }

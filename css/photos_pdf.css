@@ -1,6 +1,6 @@
-/* MessApp – Gestaltung für Fotos, Foto-Ansicht und Aufmaßblatt (PDF) */
+/* MessApp – styles for photos, photo view and survey sheet (PDF) */
 
-/* Foto-Ansicht: liegt über der Zeichenfläche */
+/* Photo view: lies on top of the canvas */
 #pv { position: absolute; inset: 0; display: none; background: #2a2a2d; }
 #stage.pv #pv { display: block; }
 #stage.pv #bFit, #stage.pv #actbar, #stage.pv #hint { display: none !important; }
@@ -16,7 +16,7 @@
 #pvbar .sw button { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid #ced4da; box-shadow: none; }
 #pvbar .sw button.on { border: 3px solid #1c6fd1; }
 
-/* Seitenleiste */
+/* Side panel */
 .pvm { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 10px 0 2px; font-size: 13px; font-weight: 600; padding: 4px 6px; border-radius: 8px; }
 .pvm.sel { background: var(--sel-bg); color: var(--sel); }
 .pvm .x { border: 0; background: #f1f0ed; border-radius: 12px; width: 28px; height: 28px; padding: 0; }
@@ -25,7 +25,7 @@
 .phthumb img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; }
 select.txt { -webkit-appearance: menulist; }
 
-/* Aufmaßblatt */
+/* Survey sheet */
 .pdfopt .seg button.on { background: var(--sel-bg); color: var(--sel); }
 .pdfopt .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .phmini { width: 44px; height: 34px; object-fit: cover; border-radius: 4px; margin-right: 8px; flex: none; }

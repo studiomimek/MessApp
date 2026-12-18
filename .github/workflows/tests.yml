@@ -1,0 +1,41 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install test dependencies
+        run: npm ci
+
+      # Google Chrome is preinstalled on GitHub's Ubuntu runners; the tests find it via the "chrome" channel.
+      - name: Run tests
+        run: npm test
+
+      - name: Upload logs, screenshots and exported files
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-output
+          path: tests/output/
+          retention-days: 14

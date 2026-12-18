@@ -1,15 +1,15 @@
-/* MessApp – Schnell-Eingabe direkt am Maß
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
+/* MessApp – quick entry right at the dimension
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
 
-   Eine Zahl in der Zeichnung antippen (Wandmaß im Grundriss, jedes Maß im Schnitt): neben dem Finger
-   erscheint ein kleines Feld. Das Maß ist zugleich Ziel für den Laser; alternativ eintippen. */
+   Tap a number in the drawing (wall dimension in the plan, any dimension in a section): a small field
+   appears next to the finger. The dimension is also the target for the laser; alternatively type it in. */
 'use strict';
 
 const QE = {path: null};
 function openQE(path, p) {
   const f = field(path); if (!f) return;
   QE.path = path;
-  if (f.kind === 'len') UI.active = path;   // ein Laser-Wert landet direkt hier
+  if (f.kind === 'len') UI.active = path;   // a laser value lands directly here
   const m = f.get(), ang = f.kind === 'ang', est = f.est ? f.est() : null;
   const cur = m ? (ang ? fmt(m.v, 1) : fmt(m.v, P.settings.decimals)) : '';
   const ph = est != null && isFinite(est) ? '≈' + fmt(est, ang ? 1 : 2) : (ang ? 'Grad' : 'Meter');
@@ -36,7 +36,7 @@ function closeQE() {
 function qeCommit() {
   const path = QE.path, inp = $('#qeIn'); if (!path || !inp) return;
   const txt = inp.value; closeQE();
-  if (parseNum(txt) === null) { renderAll(); return; }   // leer: nichts ändern
+  if (parseNum(txt) === null) { renderAll(); return; }   // empty: change nothing
   commitEdit(path, txt);
 }
 function initQE() {

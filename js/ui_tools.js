@@ -1,9 +1,9 @@
-/* MessApp – Werkzeuge, Aktionsleiste, Reiter
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – tools, action bar, tabs
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   12  Werkzeuge, Reiter, Seitenleiste
+   12  Tools, tabs, side panel
    ========================================================= */
 const IC = {
   select: '<path d="M6 3l12 9-6 1.2L9.5 20z"/>',
@@ -24,10 +24,10 @@ const IC = {
 const TOOLS = [['select', 'Auswahl'], ['sketch', 'Skizze'], ['corners', 'Ecken'], ['rect', 'Rechteck'], '-', ['door', 'Tür'], ['window', 'Fenster'], ['dormer', 'Gaube'], ['beam', 'Balken'], ['part', 'Einbau'], '-', ['diag', 'Diagonale'], ['section', 'Schnitt'], ['note', 'Notiz'], '-', ['snap', 'Fang']];
 const svgI = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + IC[k] + '</svg>';
 
-// Grundriss: alle Werkzeuge; Schnitt: Auswahl, Notiz, Fang; 3D: keine
-const SEC_TOOLS = ['select', 'door', 'window', 'dormer', 'beam', 'note', 'photo', 'snap'];   // im Schnitt anlegen wie im Grundriss
+// Plan: all tools; section: select, note, snap; 3D: none
+const SEC_TOOLS = ['select', 'door', 'window', 'dormer', 'beam', 'note', 'photo', 'snap'];   // create in a section as in the plan
 function renderTools() {
-  if (pvOpen()) { pvRenderTools(); return; }   // [Fotos]
+  if (pvOpen()) { pvRenderTools(); return; }   // [Photos]
   const plan = UI.view === 'plan', sec = UI.view.startsWith('sec:'), show = plan || sec;
   const tl = $('#tools'), was = tl.classList.contains('hide');
   tl.classList.toggle('hide', !show);
@@ -42,7 +42,7 @@ function renderTools() {
   }).join('');
 }
 function setTool(t) {
-  if (t === 'photo') { pickPhotos(); return; }   // [Fotos] öffnet Kamera/Mediathek
+  if (t === 'photo') { pickPhotos(); return; }   // [Photos] opens camera/photo library
   if (t === 'fit') { if (UI.view === 'plan') fitPlan(); else if (UI.view === '3d') fit3D(); else delete SV[UI.view.slice(4)]; draw(); return; }
   if (t === 'snap') { P.settings.snap = !P.settings.snap; scheduleSave(); renderTools(); toast(P.settings.snap ? 'Fang an: Raster und 45°-Winkel' : 'Fang aus: frei zeichnen'); return; }
   if (TOOLSTATE && TOOLSTATE.kind === 'corners' && TOOLSTATE.pts.length >= 3 && t !== 'corners') finishCorners();
@@ -62,21 +62,21 @@ function setTool(t) {
   renderTools(); renderActbar(); draw();
 }
 function renderTabs() {
-  if (pvOpen()) { pvRenderTabs(); return; }   // [Fotos]
-  // Grundriss und 3D stehen fest vorn, danach nur die Schnitte des gewählten Raums
+  if (pvOpen()) { pvRenderTabs(); return; }   // [Photos]
+  // Plan and 3D are fixed at the front, then only the sections of the selected room
   const tabs = [['plan', 'Grundriss'], ['3d', '3D']];
   const r = roomById(UI.room);
   if (r) r.sections.forEach(s => tabs.push(['sec:' + s.id, s.name, SEC_COLORS[sectionIndex(s) % SEC_COLORS.length]]));
   $('#tabs').innerHTML = tabs.map(t => '<button data-view="' + t[0] + '" class="' + (UI.view === t[0] ? 'on' : '') + '">' + (t[2] ? '<span class="dot" style="background:' + t[2] + '"></span>' : '') + esc(t[1]) + '</button>').join('');
 }
 function setView(v) {
-  closePhotoView(true);   // [Fotos]
+  closePhotoView(true);   // [Photos]
   if (UI.view !== v) { UI.ssel = null; UI.note = null; UI.notesSel = []; UI.msel = []; }
   UI.view = v; UI.editing = null; TOOLSTATE = null;
   if (typeof closeQE === 'function') closeQE();
   if (v.startsWith('sec:') && !SEC_TOOLS.includes(UI.tool)) UI.tool = 'select';
   if (v.startsWith('sec:')) { const f = findSection(v.slice(4)); if (f) { UI.room = f.r.id; UI.sel = {kind: 'section', id: f.s.id}; } }
-  if (v === '3d') { const sig = visRooms().map(r => r.id).join(','); if (!(CAM.keep && CAM.sig === sig)) fit3D(); CAM.sig = sig; CAM.keep = false; }   // nach Sprung aus 3D: gleiche Ansicht
+  if (v === '3d') { const sig = visRooms().map(r => r.id).join(','); if (!(CAM.keep && CAM.sig === sig)) fit3D(); CAM.sig = sig; CAM.keep = false; }   // after jumping from 3D: same view
   $('#hint').classList.toggle('on', v !== '3d' && !!$('#hint').textContent && UI.tool !== 'select');
   renderAll();
 }
@@ -91,12 +91,12 @@ function renderActbar() {
       (nm === 'box' && ns ? '<button data-ab="nsDel">' + ns + ' löschen</button><button data-ab="nsClear">Auswahl aufheben</button>' : '') +
       (nm !== 'box' && floorNotes().length ? '<button data-ab="noteClear">Alle löschen</button>' : '');
     a.classList.add('on');
-  } else if (UI.view === 'plan' && UI.tool === 'part') {   // Einbau: Art wählen; Wand als Linienzug
+  } else if (UI.view === 'plan' && UI.tool === 'part') {   // Built-in: choose kind; wall as polyline
     const pk = UI.partKind || 'wall', T = TOOLSTATE && TOOLSTATE.kind === 'pwall' ? TOOLSTATE : null;
     a.innerHTML = T ? '<button data-ab="undo">Letzten Punkt weg</button><button data-ab="cancel">Abbrechen</button>' + (T.pts.length >= 2 ? '<button class="pri" data-ab="pwdone">Fertig (' + (T.pts.length - 1) + ' Stück' + (T.pts.length > 2 ? 'e' : '') + ')</button>' : '')
       : Object.keys(PART_KINDS).map(k => '<button data-ab="pk:' + k + '" class="' + (pk === k ? 'pri' : '') + '">' + PART_KINDS[k] + '</button>').join('');
     a.classList.add('on');
-  } else if (UI.view !== '3d' && UI.tool === 'beam') {   // Balken: Pfette (parallel zur Wand) oder Kehlbalken (quer)
+  } else if (UI.view !== '3d' && UI.tool === 'beam') {   // Beam: purlin (parallel to the wall) or collar beam (across)
     const bk = UI.beamKind || 'pf';
     a.innerHTML = '<button data-ab="bk:pf" class="' + (bk === 'pf' ? 'pri' : '') + '">Pfette (parallel zur Wand)</button><button data-ab="bk:kb" class="' + (bk === 'kb' ? 'pri' : '') + '">Kehlbalken (quer durch den Raum)</button>';
     a.classList.add('on');
@@ -123,7 +123,7 @@ function renderAll() {
   validateSel();
   renderFloorBtn();
   renderTabs(); renderTools(); renderActbar(); renderPanel(); renderTarget(); renderInbox(); draw();
-  if (pvOpen()) pvRenderBar();   // [Fotos]
+  if (pvOpen()) pvRenderBar();   // [Photos]
 }
 function flashField(path) {
   const el = document.querySelector('.fld[data-path="' + path + '"]');

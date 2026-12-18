@@ -1,9 +1,9 @@
-/* MessApp – Export nach Rhino (.3dm) mit rhino3dm.js
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – export to Rhino (.3dm) with rhino3dm.js
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   14  Export nach Rhino (.3dm) mit rhino3dm.js
+   14  Export to Rhino (.3dm) with rhino3dm.js
    ========================================================= */
 const RHINO_VER = '8.35.0';
 const RHINO_SRC = ['rhino3dm/', 'https://cdn.jsdelivr.net/npm/rhino3dm@' + RHINO_VER + '/', 'https://unpkg.com/rhino3dm@' + RHINO_VER + '/'];
@@ -30,7 +30,7 @@ function loadRhino() {
   return rhinoP;
 }
 const RHINO_TYPE = {door: 'Tuer', window: 'Fenster', dormer: 'Gaube', roofwin: 'Dachfenster'};
-const UT_PREFIX = 'A_';   // vor jedem User-Text-Schlüssel (Michael 13.12.: Herkunft der Werte erkennbar)
+const UT_PREFIX = 'A_';   // in front of every User Text key (so the origin of the values is recognisable)
 function measuredStats() {
   let laser = 0, hand = 0, lock = 0, last = 0;
   const visit = m => { if (m && isFinite(m.v)) { if (m.src === 'laser') laser++; else if (m.src === 'lock') lock++; else hand++; last = Math.max(last, m.at || 0); } };
@@ -44,10 +44,10 @@ function measuredStats() {
   });
   return {laser, hand, lock, last: last ? new Date(last) : new Date()};
 }
-// Kenndaten einer Pfette / eines Balkens
+// Key data of a purlin / beam
 function beamKv(r, bm) {
   const m3 = v => fmtDot(v, 3);
-  if (isCross(bm)) {   // Balken quer zur Wand (0.8)
+  if (isCross(bm)) {   // Beams across the wall (0.8)
     const kv = kehlVals(bm), est = [['z', 'Unterkante'], ['x', 'Abstand'], ['b', 'Breite'], ['hb', 'Hoehe']].filter(([k]) => kv.est[k]).map(x => x[1]);
     return {typ: bm.kind || 'Balken', name: beamName(r, bm), raum_name: r.name, raum_id: r.id, richtung: 'quer zur Wand', wand: wallName(r, bm.wall).replace('–', '-'),
       unterkante_m: m3(kv.z), abstand_laengs_m: m3(kv.x), abstand_ab_ecke: refLetter(r, bm.wall, bm.ref || 'a'), breite_m: m3(kv.b), hoehe_m: m3(kv.hb), geschaetzt: est.join('; '), app_id: bm.id};
@@ -56,7 +56,7 @@ function beamKv(r, bm) {
   return {typ: bm.kind || 'Pfette', name: beamName(r, bm), raum_name: r.name, raum_id: r.id, wand: wallName(r, bm.wall).replace('–', '-'),
     unterkante_m: m3(bv.z), abstand_wand_m: m3(bv.x), breite_m: m3(bv.b), geschaetzt: est.join('; '), app_id: bm.id};
 }
-// Dach an den Wänden als Text: "A-B: Kniestock 1.000 m, 45.0 Grad, Knick 2.100 m / 20.0 Grad"
+// Roof at the walls as text: "A-B: Kniestock 1.000 m, 45.0 Grad, Knick 2.100 m / 20.0 Grad"
 const kinkTxt = (k, sg) => k && k.by === 'd' ? 'ab ' + fmtDot(sg.d0, 3) + ' m von der Wand (Hoehe ' + fmtDot(sg.z0, 3) + ' m)' : fmtDot(sg.z0, 3) + ' m';
 function roofText(r) {
   return r.walls.map((w, i) => {
@@ -89,7 +89,7 @@ function roomOpenItems(r) {
   (r.parts || []).forEach(pt => partOrder(pt).forEach(q => { const f = partField(r, pt, q); if (f && !mv(f.get())) out.push(partName(r, pt) + ' ' + f.short); }));
   return out;
 }
-// Netz nach Rhino: Ecken je ebener Fläche getrennt, damit Rhino flach schattiert (kein „Metall“-Verlauf)
+// Mesh for Rhino: vertices separate per planar face so Rhino shades flat (no "metal" gradient)
 function rhinoMesh(rh, mesh, off) {
   const m = new rh.Mesh(), map = new Map();
   mesh.F.forEach((f, fi) => {
@@ -121,13 +121,13 @@ async function buildRhino(opt) {
   }
   const attr = (ly, name, kv) => {
     const a = new rh.ObjectAttributes(); a.layerIndex = ly.idx; if (name) a.name = name;
-    Object.entries(kv || {}).forEach(([k, v]) => { if (v !== '' && v != null) a.setUserString(UT_PREFIX + k, String(v)); });   // Präfix A_: Herkunft MessApp
+    Object.entries(kv || {}).forEach(([k, v]) => { if (v !== '' && v != null) a.setUserString(UT_PREFIX + k, String(v)); });   // Prefix A_: origin MessApp
     return a;
   };
   const m3 = v => fmtDot(v, 3);
   let nObj = 0;
   layer('Aufmass', [0, 0, 0]);
-  // Nullpunkt: linke untere Ecke aller Räume
+  // Origin: lower left corner of all rooms
   const allPts = P.rooms.flatMap(r => solveRoom(r).pts);
   const O = [Math.min(...allPts.map(p => p[0])), Math.min(...allPts.map(p => p[1]))];
   const T = p => [p[0] - O[0], p[1] - O[1]];
@@ -136,7 +136,7 @@ async function buildRhino(opt) {
     const base = 'Aufmass::' + (fl.name || 'Geschoss');
     const Lr = layer(base + '::Raeume', [0, 0, 0]), Lo = layer(base + '::Oeffnungen', [28, 111, 209]), Lm = layer(base + '::Masse', [130, 130, 130]), Ls = layer(base + '::Schnitte', [224, 49, 43]);
     const sol = solveRoom(r), pts = sol.pts.map(T), n = pts.length;
-    // Kenndaten
+    // Key data
     const fw = r.walls.map((w, i) => wallRoof(r, i)).find(x => x && mv(x.hk) != null) || r.walls.map((w, i) => wallRoof(r, i)).find(Boolean);
     const open = roomOpenItems(r);
     const kv = {raum_name: r.name, raum_nr: r.nr, geschoss: fl.name, flaeche_m2: m3(sol.area), umfang_m: m3(sol.perim), hoehe_m: m3(roomMaxH(r)),
@@ -149,22 +149,22 @@ async function buildRhino(opt) {
       Object.assign(kv, {angedockt_an: par.name, andock_wand: wallName(r, r.dock.wall).replace('–', '-'), nachbar_wand: wallName(par, r.dock.toWall).replace('–', '-'),
         wandstaerke_zum_nachbarn_m: m3(dockT(r)), lage_aus: an ? 'gemeinsame Tuer ' + openingName(par, an.po) : 'frei geschoben'});
     }
-    // Flächen unter Schrägen und Volumen
+    // Areas under slopes and volume
     const rf = roomRoof(r);
     Object.assign(kv, {volumen_m3: m3(rf.vol), wohnflaeche_woflv_m2: m3(rf.woflv), werte_geschaetzt: rf.est ? 'ja' : 'nein'});
     if (rf.ded.area > 1e-4 || (r.parts || []).length) Object.assign(kv, {flaeche_umriss_m2: m3(rf.gross), einbauten_abzug_m2: m3(rf.ded.area), flaeche_netto_m2: m3(rf.area), einbauten: (r.parts || []).map(pt => partName(r, pt)).join('; ')});
-    Object.assign(kv, {fussboden_hoehe_m: m3(z), fussboden_versatz_zum_geschoss_m: m3(roomDz(r))});   // ab 0.8: Splitlevel, Stufen
+    Object.assign(kv, {fussboden_hoehe_m: m3(z), fussboden_versatz_zum_geschoss_m: m3(roomDz(r))});   // since 0.8: split level, steps
     if (r.outside) Object.assign(kv, {aussenraum: 'ja', wohnflaeche_faktor: fmtDot(r.outF || 0.25, 2), hoehe_m: '', volumen_m3: ''});
     if (rf.sloped) Object.assign(kv, {flaeche_ab_2m_m2: m3(rf.a2), flaeche_ab_1_5m_m2: m3(rf.a15), flaeche_1m_bis_2m_m2: m3(rf.a1 - rf.a2), flaeche_unter_1m_m2: m3(rf.area - rf.a1)});
     const poly = pts.map(p => [p[0], p[1], z]); poly.push(poly[0]);
     doc.objects().addPolyline(poly, attr(Lr, r.name, kv)); nObj++;
-    // Raumpunkt (gleiche Kenndaten wie der Umriss) und Raumname als Textpunkt, beide im Inneren des Raums
+    // Room point (same key data as the outline) and room name as text dot, both inside the room
     const ip = innerPoint(pts);
     doc.objects().addPoint([ip[0], ip[1], z], attr(layer(base + '::Raumpunkte', [0, 0, 0]), r.name, kv)); nObj++;
     doc.objects().addTextDot(r.name + (r.nr ? ' · ' + r.nr : ''), [ip[0], ip[1], z], attr(layer(base + '::Raumnamen', [0, 0, 0]), r.name, {raum_name: r.name, raum_nr: r.nr, raum_id: r.id})); nObj++;
-    // Öffnungen
+    // Openings
     r.openings.forEach(o => {
-      if (o.type === 'roofwin') {   // Dachfenster: Umriss im Grundriss und Rechteck in der Dachfläche
+      if (o.type === 'roofwin') {   // Roof windows: outline in the plan and rectangle in the roof plane
         const sp = openingSpan(r, o), rg = roofWinGeom(r, o), ref = o.pos.ref || nearRef(r, o);
         const kvw = {typ: RHINO_TYPE.roofwin, raum_name: r.name, raum_id: r.id, wand: wallName(r, o.wall).replace('–', '-'), breite_m: mv(o.w) != null ? m3(mv(o.w)) : '', laenge_schraege_m: mv(o.h) != null ? m3(mv(o.h)) : '',
           unterkante_m: m3(rg.z0), oberkante_m: m3(rg.z1), unterkante_gemessen: mv(o.sill) != null ? 'ja' : 'nein', abstand_wand_waagrecht_m: m3(rg.d0), tiefe_grundriss_m: m3(rg.d1 - rg.d0), neigung_grad: fmtDot(rg.a, 1),
@@ -192,7 +192,7 @@ async function buildRhino(opt) {
           gaube_knicke: dg.segs.slice(1).map((sg, j) => kinkTxt(dg.segs[j].kink, sg) + ' / ' + fmtDot(sg.a, 1) + ' Grad').join('; ')}; })() : {}),
         app_id: o.id}));
       nObj++;
-      if (o.type !== 'dormer' && !o.link) {   // Fenster und Türen in 3D: Rechteck auf der Wand-Innenseite
+      if (o.type !== 'dormer' && !o.link) {   // Windows and doors in 3D: rectangle on the inner face of the wall
         const z0 = z + (src.type === 'window' ? (mv(src.sill) != null ? mv(src.sill) : EST.window[2]) : 0), z1 = z0 + (mv(src.h) != null ? mv(src.h) : EST[src.type][1]);
         const L3 = layer(base + '::Oeffnungen_3D', src.type === 'window' ? [28, 126, 214] : [141, 110, 99]);
         const R4 = [[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]];
@@ -200,13 +200,13 @@ async function buildRhino(opt) {
         const qm = new rh.Mesh(); R4.forEach(q => qm.vertices().add(q[0], q[1], q[2])); qm.faces().addTriFace(0, 1, 2); qm.faces().addTriFace(0, 2, 3); qm.normals().computeNormals();
         doc.objects().add(qm, attr(L3, openingName(r, o) + ' Flaeche', {typ: RHINO_TYPE[src.type], raum_id: r.id, app_id: o.id})); nObj++;
       }
-      if (o.type === 'dormer') {   // Gaube im Grundriss als Umriss bis zum Anschluss an die Schräge
+      if (o.type === 'dormer') {   // Dormer in the plan as outline up to where it meets the slope
         const dg = dormerGeom(r, o), inw = mul(sp.g.n, -1), c = [sp.g.at(sp.s0), sp.g.at(sp.s1), add(sp.g.at(sp.s1), mul(inw, dg.xg)), add(sp.g.at(sp.s0), mul(inw, dg.xg))].map(T);
         const pl = c.map(q => [q[0], q[1], z]); pl.push(pl[0]);
         doc.objects().addPolyline(pl, attr(Lo, openingName(r, o) + ' Umriss', {typ: 'Gaube_Umriss', raum_id: r.id, app_id: o.id})); nObj++;
       }
     });
-    // Einbauten: Umriss im Grundriss (mit Maßen als User Text), Wände und Stützen als Körper, Schrägen als Fläche
+    // Built-ins: outline in the plan (with dimensions as User Text), walls and columns as solids, slopes as surface
     (r.parts || []).forEach(pt => {
       if (!(pt.wall < n)) return;
       const pg = partGeom(r, pt), pv = pg.pv, ded = rf.ded.list.find(q => q.pt === pt), g3 = v => v == null ? '' : m3(v);
@@ -231,7 +231,7 @@ async function buildRhino(opt) {
         doc.objects().addPolyline(R4.concat([R4[0]]), attr(L3e, partName(r, pt) + ' Unterseite', kvp)); nObj++;
       }
     });
-    // Maßketten je Wand (innen): Öffnungskette und Gesamtmaß, mit Schrägstrichen und Textpunkten
+    // Dimension chains per wall (inside): chain of openings and overall dimension, with ticks and text dots
     if (opt.dots) {
       const P3 = q => [q[0], q[1], z];
       for (let i = 0; i < n; i++) {
@@ -267,7 +267,7 @@ async function buildRhino(opt) {
         doc.objects().addTextDot(fmtM(v), [m[0], m[1], z], attr(Lm, '', {})); nObj += 2;
       });
     }
-    // Schnitte als senkrechte Profile (echter Schnitt durch das Raummodell)
+    // Sections as vertical profiles (true section through the room model)
     const S3 = (ln, p) => { const q = T(add(ln.S, mul(ln.u, p[0]))); return [q[0], q[1], z + p[1]]; };
     r.sections.forEach(s => {
       const pr = sectionProfile(r, s); if (!pr) return;
@@ -279,16 +279,16 @@ async function buildRhino(opt) {
         winkel_zur_wand_grad: fmtDot(s.ang, 1), breite_m: m3(ln.W), max_hoehe_m: m3(pr.maxZ), decke_m: mv(r.h) != null ? m3(mv(r.h)) : ''},
         side('L'), side('R'), {pfetten: String(pr.beams.filter(b => b.visible).length), app_id: s.id})));
       nObj++;
-      // Dachstärke (0.8): Außenkante von Dach, Gaubendach und Decke
+      // Roof thickness (0.8): outer edge of roof, dormer roof and ceiling
       { const th = k => { const t = wallT(r, E[k].wall); return Math.min(t / E[k].cos, 3 * t); }, bd = roofBand(r, pr, th('L'), th('R'));
         if (bd && bd.outer.length > 1) { doc.objects().addPolyline(bd.outer.map(p => S3(ln, p)), attr(Ls, s.name + ' Dach aussen', {schnitt_name: s.name, raum_id: r.id, dachstaerken_m: [...new Set(bd.edges.map(e => m3(e.th)))].join('; ')})); nObj++; } }
-      // Pfetten im Schnitt: Querschnitt als geschlossener Linienzug
+      // Purlins in the section: cross-section as closed polyline
       pr.beams.forEach(bp => bp.polys.forEach(pg => {
         const Qb = pg.map(p => S3(ln, p)); Qb.push(Qb[0]);
         doc.objects().addPolyline(Qb, attr(Ls, s.name + ' ' + beamName(r, bp.bm), beamKv(r, bp.bm))); nObj++;
       }));
     });
-    // Pfetten / Balken: Körper zwischen Unterkante und Dachfläche, dazu die Unterseite als Umriss
+    // Purlins / beams: solid between underside and roof plane, plus the underside as outline
     if (rf.strips.length) {
       const Lb = layer(base + '::Bauteile', [141, 110, 99]);
       beamSolids(r).forEach(({st, mesh}) => {
@@ -301,7 +301,7 @@ async function buildRhino(opt) {
         doc.objects().addPolyline(pl, attr(Lb, beamName(r, bm) + ' Unterseite', beamKv(r, bm))); nObj++;
       });
     }
-    // Balken quer zur Wand (Kehlbalken, 0.8): Körper je sichtbarem Stück und Unterseite als Umriss
+    // Beams across the wall (collar beams, 0.8): solid per visible piece and underside as outline
     if ((rf.kehl || []).length) {
       const Lb = layer(base + '::Bauteile', [141, 110, 99]);
       kehlSolids(r).forEach(({kg, rn, mesh}) => {
@@ -311,14 +311,14 @@ async function buildRhino(opt) {
         doc.objects().addPolyline(pl, attr(Lb, beamName(r, kg.bm) + ' Unterseite', beamKv(r, kg.bm))); nObj++;
       });
     }
-    // Höhenlinien unter Schrägen, auf ihrer echten Höhe
+    // Height lines under slopes, at their true height
     if (rf.sloped) {
       const Lh = layer(base + '::Hoehenlinien', [232, 89, 12]);
       [1, 1.5, 2].forEach(h => chainSegs(heightLines(r, h)).forEach(pl => {
         doc.objects().addPolyline(pl.map(q => { const t = T(q); return [t[0], t[1], z + h]; }), attr(Lh, 'Hoehenlinie ' + m3(h) + ' m', {hoehe_m: m3(h), raum_name: r.name, raum_id: r.id})); nObj++;
       }));
     }
-    // Raumvolumen als ein geschlossenes Netz (mit Gauben), flach schattiert
+    // Room volume as one closed mesh (with dormers), flat shaded
     if (opt.volume && !r.outside) {
       const Lv = layer(base + '::Volumen', [176, 164, 140]), vm = roomVolumeMesh(r), m = rhinoMesh(rh, vm, [-O[0], -O[1], z]);
       doc.objects().add(m, attr(Lv, r.name + ' Volumen', Object.assign({raum_name: r.name, raum_id: r.id, geschlossen: m.isClosed ? 'ja' : 'nein', volumen_m3: m3(rf.vol0), werte_geschaetzt: rf.est ? 'ja' : 'nein'},
@@ -326,7 +326,7 @@ async function buildRhino(opt) {
         rf.strips.length ? {pfetten: 'nicht abgezogen (Netz bis zur Dachflaeche, Pfetten als eigene Koerper auf Bauteile)', volumen_abzueglich_pfetten_m3: m3(rf.vol)} : {},
         rf.ded.vol > 1e-6 ? {einbauten: 'im Netz nicht ausgespart, im Volumen abgezogen (' + m3(rf.ded.vol) + ' m3)'} : {}))); nObj++;
     }
-    // Option: Wandachsen für den Wandgenerator
+    // Option: wall axes for the wall generator
     if (opt.axes) {
       const ts = r.walls.map((w, i) => wallT(r, i));
       const ax = offsetPoly(pts, ts.map(t => t / 2));
@@ -336,11 +336,11 @@ async function buildRhino(opt) {
         const a = ax[i], b = ax[(i + 1) % n];
         doc.objects().addLine([a[0], a[1], z], [b[0], b[1], z], attr(ly, '', {raum_name: r.name, wand: wallName(r, i).replace('–', '-'), wandstaerke_m: m3(ts[i]), app_id: r.id})); nObj++;
       }
-      // Innenwände (Einbau Wand, 0.8): Achse in Wandmitte; stößt sie an eine Raumwand, läuft sie bis zu deren Achse
+      // Interior walls (built-in wall, 0.8): axis at the wall centre; if it touches a room wall it runs to that wall's axis
       (r.parts || []).forEach(pt => {
         if (pt.kind !== 'wall' || !(pt.wall < n)) return;
         const pg = partGeom(r, pt), ax2 = pg.V.map((v, k) => lerp(v, pg.W[k], 0.5)), wp = sol.pts, m = pg.segs.length;
-        const ext = (q, dir) => {   // Verlängerung bis zur Achse der berührten Raumwand
+        const ext = (q, dir) => {   // Extension up to the axis of the touched room wall
           for (let i = 0; i < n; i++) { const a = wp[i], b = wp[(i + 1) % n]; if (segDist(q, a, b).d < 0.01) { const fr = wallFrame(r, i), c = Math.abs(dot(dir, fr.inw)); return c > 0.2 ? ts[i] / 2 / c : 0; } }
           return 0;
         };
@@ -350,7 +350,7 @@ async function buildRhino(opt) {
       });
     }
   });
-  // Notizen (freie Stiftstriche und Texte); Notizen im Schnitt stehen senkrecht in der Schnittebene
+  // Notes (free pen strokes and texts); notes in a section stand vertically in the section plane
   P.notes.forEach(nt => {
     const fl = P.floors.find(f => f.id === nt.floor) || P.floors[0], z = fl.elev || 0;
     let to3 = q => { const t = T(q); return [t[0], t[1], z]; }, nm = 'Notiz', ly = 'Aufmass::' + (fl.name || 'Geschoss') + '::Notizen';
@@ -374,7 +374,7 @@ async function buildRhino(opt) {
   try { doc.delete(); } catch (_) {}
   return {bytes, nObj};
 }
-// Linienstücke zu Polylinien verketten
+// Join line pieces into polylines
 function chainSegs(segs) {
   const key = p => Math.round(p[0] * 1e5) + ',' + Math.round(p[1] * 1e5), left = segs.slice(), out = [];
   while (left.length) {

@@ -1,19 +1,19 @@
-/* MessApp – Aufmaßblatt als PDF: Grundriss je Geschoss, Schnitte, Flächentabelle, Maßliste, Fotos
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
-   Liest nur aus dem Projekt (solveRoom, roomRoof, heightLines, openingSpan, dormerGeom, sectionLine, sectionProfile, field) und
-   zeichnet mit pdf_writer.js als Vektorgrafik. Einstellungen des Dialogs stehen in P.sheet. */
+/* MessApp – survey sheet as PDF: plan per storey, sections, area table, dimension list, photos
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
+   Only reads from the project (solveRoom, roomRoof, heightLines, openingSpan, dormerGeom, sectionLine, sectionProfile, field) and
+   draws vector graphics with pdf_writer.js. The dialog settings are stored in P.sheet. */
 'use strict';
 
 const SHEET_SCALES = [20, 25, 50, 100, 200, 250, 500];
 const SHEET_DEF = {addr: '', by: '', paper: 'A4', scale: 'auto', plans: true, secs: true, table: true, list: true, photos: true};
 const sheetOpt = () => Object.assign({}, SHEET_DEF, P.sheet || {});
 const SH = {band: '#d3cec4', ink: '#1d1d1f', gray: '#6b6b70', blue: '#1c6fd1', est: '#8a8a8f', hl: {1: '#e8590c', 1.5: '#e0a100', 2: '#2b8a3e'}, beam: '#8d6e63', note: '#2b4c7e'};
-const pdfM = v => fmt(v, P.settings.decimals);          // Maß wie in der App
-const pdfA = v => fmt(v, 2);                             // Fläche/Volumen
-// Pfette des Raums zu einem Streifen aus roomRoof (der Zwischenspeicher kann nach Rückgängig/Öffnen ältere Objekte halten)
+const pdfM = v => fmt(v, P.settings.decimals);          // Dimension as in the app
+const pdfA = v => fmt(v, 2);                             // Area/volume
+// Purlin of the room for a strip from roomRoof (the cache may hold older objects after undo/open)
 const sheetBeam = (r, bm) => (r.beams || []).find(x => x.id === bm.id) || bm;
 
-/* ---------- Menü und Dialog ---------- */
+/* ---------- Menu and dialog ---------- */
 $('#mExport').insertAdjacentHTML('afterend', '<button class="mi" id="mPdf">📄 Aufmaßblatt als PDF</button>');
 $('#mPdf').onclick = () => { closeOv(); openPdfDialog(); };
 const ovPdf = document.createElement('div'); ovPdf.className = 'ov'; ovPdf.id = 'ovPdf';
@@ -65,7 +65,7 @@ $('#pdGo').onclick = async () => {
   $('#pdGo').disabled = false;
 };
 
-/* ---------- Aufbau des Blatts ---------- */
+/* ---------- Layout of the sheet ---------- */
 async function buildSheet(o) {
   const doc = new PdfDoc({title: 'Aufmaß ' + (P.name || ''), producer: 'MessApp ' + APP_VERSION});
   const [PW, PH] = o.paper === 'A3' ? [420, 297] : [297, 210];
@@ -81,7 +81,7 @@ async function buildSheet(o) {
   return {bytes: await doc.output(), pages: doc.pages.length, notes: S.notes};
 }
 function sheetPage(S, title, sub) { const pg = S.doc.addPage(S.PW, S.PH); pg._title = title; pg._sub = sub || ''; return pg; }
-// Kopf- und Fußzeile
+// Header and footer
 function sheetFrame(S, pg, i, n) {
   const {PW, PH, M, o} = S;
   pg.text(P.name && P.name !== 'Aufmaß' ? 'Aufmaß · ' + P.name : 'Aufmaß', M, M + 4, {size: 13, font: 'B', valign: 'middle'});
@@ -94,11 +94,11 @@ function sheetFrame(S, pg, i, n) {
   pg.text('Seite ' + i + ' / ' + n, PW - M, PH - M, {size: 7, color: SH.gray, align: 'right', valign: 'middle'});
 }
 
-/* ---------- Grundriss ---------- */
+/* ---------- Plan ---------- */
 function sheetPlanPage(S, f) {
   const rooms = P.rooms.filter(r => r.floor === f.id && !r.hidden);
   const notes = P.notes.filter(nt => (nt.floor || P.floors[0].id) === f.id && !nt.sec);
-  // Ausdehnung (mit Wandstärke und Notizen)
+  // Extent (with wall thickness and notes)
   const pts = [];
   rooms.forEach(r => { const sol = solveRoom(r); bandPoly(sol.pts, r.walls.map((w, i) => wallT(r, i))).forEach(p => pts.push(p)); });
   notes.forEach(nt => { if (nt.type === 'text' && nt.p) pts.push(nt.p); else (nt.pts || []).forEach(p => pts.push(p)); });
@@ -115,7 +115,7 @@ function sheetPlanPage(S, f) {
   const sum = rooms.reduce((a, r) => a + solveRoom(r).area, 0);
   const pg = sheetPage(S, 'Grundriss ' + (f.name || 'Geschoss'), 'M 1:' + den + (nonStd ? ' (verkleinert)' : '') + ' · ' + rooms.length + ' Räume · ' + pdfA(sum) + ' m² Grundfläche');
   rooms.forEach(r => sheetRoomBase(pg, r, T, k));
-  voidsAbove(f.id).forEach(v => {   // Luftraum: Bodenöffnungen im Geschoss darüber (0.8)
+  voidsAbove(f.id).forEach(v => {   // Void: floor openings in the storey above (0.8)
     const F = v.F.map(T), c = T(polyCentroidA(v.F));
     pg.polygon(F, {color: '#c2255c', w: 0.25, dash: [0.8, 0.8]});
     if (F.length === 4) { pg.line(F[0], F[2], {color: '#c2255c', w: 0.12, dash: [0.8, 0.8]}); pg.line(F[1], F[3], {color: '#c2255c', w: 0.12, dash: [0.8, 0.8]}); }
@@ -126,7 +126,7 @@ function sheetPlanPage(S, f) {
     if (nt.type === 'text') String(nt.text || '').split('\n').forEach((l, j) => pg.text(l, T(nt.p)[0], T(nt.p)[1] + j * 3.6, {size: 8, font: 'B', color: SH.note, valign: 'top'}));
     else if (nt.pts && nt.pts.length > 1) pg.polyline(nt.pts.map(T), {color: nt.color || SH.note, w: 0.3});
   });
-  // Maßstabsleiste und Legende
+  // Scale bar and legend
   const y0 = sheetScaleBar(S, pg, den, k);
   if (rooms.some(r => roomRoof(r).sloped)) sheetHlLegend(S, pg, y0, [1, 1.5, 2]);
 }
@@ -146,11 +146,11 @@ function sheetHlLegend(S, pg, y0, hs) {
 function sheetRoomBase(pg, r, T, k) {
   const sol = solveRoom(r), pts = sol.pts, n = pts.length, offs = r.walls.map((w, i) => wallT(r, i));
   const S2 = pts.map(T), outer = bandPoly(pts, offs).map(T);
-  // Wandband
+  // Wall band
   pg.save().fillColor(SH.band); pg.path(outer, true); pg.path(S2.slice().reverse(), true); pg.doFill(true); pg.restore();
-  // Öffnungen
+  // Openings
   r.openings.forEach(o => {
-    if (o.type === 'roofwin') { const Q = roofWinGeom(r, o).Q.map(T); pg.polygon(Q, {fill: '#4dabf7', alpha: 0.15}); pg.polygon(Q, {color: '#1c7ed6', w: 0.3, dash: [1.2, 0.6]}); pg.line(Q[0], Q[2], {color: '#1c7ed6', w: 0.15}); return; }   // Dachfenster (0.7)
+    if (o.type === 'roofwin') { const Q = roofWinGeom(r, o).Q.map(T); pg.polygon(Q, {fill: '#4dabf7', alpha: 0.15}); pg.polygon(Q, {color: '#1c7ed6', w: 0.3, dash: [1.2, 0.6]}); pg.line(Q[0], Q[2], {color: '#1c7ed6', w: 0.15}); return; }   // Roof windows (0.7)
     const sp = openingSpan(r, o), g = sp.g, t = wallT(r, o.wall);
     const a = g.at(Math.max(sp.s0, 0)), b = g.at(Math.min(sp.s1, g.L)), out = g.n, inw = mul(out, -1);
     const A = T(a), B = T(b), Ao = T(add(a, mul(out, t))), Bo = T(add(b, mul(out, t)));
@@ -171,7 +171,7 @@ function sheetRoomBase(pg, r, T, k) {
       pg.polygon([A, B, c2, c1], {color: '#a0522d', w: 0.3, dash: [1.6, 0.8]});
     }
   });
-  // Einbauten (0.7): Wände und Stützen grau, Bodenöffnungen gekreuzt, Schrägen grün mit Pfeil
+  // Built-ins (0.7): walls and columns grey, floor openings crossed, slopes green with arrow
   (r.parts || []).forEach(pt => {
     if (!(pt.wall < r.walls.length)) return;
     const F = partGeom(r, pt).F.map(T);
@@ -180,10 +180,10 @@ function sheetRoomBase(pg, r, T, k) {
     else if (pt.kind === 'void') { pg.polygon(F, {color: '#c2255c', w: 0.3, dash: [1.4, 0.7]}); pg.line(F[0], F[2], {color: '#c2255c', w: 0.15, dash: [1.4, 0.7]}); pg.line(F[1], F[3], {color: '#c2255c', w: 0.15, dash: [1.4, 0.7]}); }
     else { pg.polygon(F, {fill: '#2b8a3e', alpha: 0.08}); pg.polygon(F, {color: '#2b8a3e', w: 0.3, dash: [2, 0.6, 0.4, 0.6]}); const pv = partVals(pt), lo = pv.z0 <= pv.z1; pg.line(lerp(F[lo ? 0 : 1], F[lo ? 3 : 2], .5), lerp(F[lo ? 1 : 0], F[lo ? 2 : 3], .5), {color: '#2b8a3e', w: 0.25}); }
   });
-  // Höhenlinien und Pfetten
+  // Height lines and purlins
   const rf = roomRoof(r);
   if (rf.sloped) [1, 1.5, 2].forEach(h => heightLines(r, h).forEach(([p, q]) => pg.line(T(p), T(q), {color: SH.hl[h], w: 0.3, dash: [1.4, 0.8]})));
-  rf.strips.forEach(st => {   // Pfetten: Kanten der Unterseite strichpunktiert, Name und Unterkante (wie in der App)
+  rf.strips.forEach(st => {   // Purlins: edges of the underside dash-dotted, name and underside (as in the app)
     let best = null;
     [st.d0, st.d1].forEach((dd, j) => {
       const L = stripLine(rf.base, st.inw, st.c + dd);
@@ -197,7 +197,7 @@ function sheetRoomBase(pg, r, T, k) {
       pg.text(beamName(r, sheetBeam(r, st.bm)) + ' UK ' + (st.est.z ? '~' + fmt(st.z, 2) : pdfM(st.z)), m[0] + iw[0] * 1.8, m[1] + iw[1] * 1.8, {size: 6, font: st.est.z ? 'I' : 'B', color: SH.beam, align: 'center', valign: 'middle', rot: readableRot(B[0] - A[0], B[1] - A[1]), bg: '#fff', pad: 0.3});
     }
   });
-  (rf.kehl || []).forEach(kg => {   // Balken quer, z. B. Kehlbalken (0.8)
+  (rf.kehl || []).forEach(kg => {   // Cross beams, e.g. collar beams (0.8)
     let best = null;
     kg.runs.forEach(rn => {
       const F = rn.F.map(T);
@@ -209,17 +209,17 @@ function sheetRoomBase(pg, r, T, k) {
       pg.text(beamName(r, sheetBeam(r, kg.bm)) + ' UK ' + (kg.est.z ? '~' + fmt(kg.z, 2) : pdfM(kg.z)), m[0] + n2[0] * o, m[1] + n2[1] * o, {size: 6, font: kg.est.z ? 'I' : 'B', color: SH.beam, align: 'center', valign: 'middle', rot: readableRot(B[0] - A[0], B[1] - A[1]), bg: '#fff', pad: 0.3});
     }
   });
-  // Umrisse
+  // Outlines
   pg.polygon(outer, {color: '#8a857b', w: 0.15});
   pg.polygon(S2, {color: SH.ink, w: 0.4});
-  // Diagonalen
+  // Diagonals
   r.diags.forEach(d => { if (d.a < n && d.b < n) pg.line(S2[d.a], S2[d.b], {color: '#5c7cfa', w: 0.2, dash: [1.2, 0.8]}); });
-  // Schnittlinien
+  // Section lines
   r.sections.forEach(s => {
     const ln = sectionLine(r, s); if (!ln) return;
     const col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length], A = T(ln.S), B = T(ln.E);
     pg.line(A, B, {color: col, w: 0.35, dash: [3, 0.8, 0.5, 0.8]});
-    const v = rot(ln.u, Math.PI / 2), h = norm([v[0], -v[1]]), wv = [-h[1], h[0]];   // Blickrichtung wie in der App
+    const v = rot(ln.u, Math.PI / 2), h = norm([v[0], -v[1]]), wv = [-h[1], h[0]];   // Viewing direction as in the app
     [A, B].forEach(p => {
       const q = [p[0] + h[0] * 3.2, p[1] + h[1] * 3.2];
       pg.line(p, q, {color: col, w: 0.35});
@@ -231,7 +231,7 @@ function sheetRoomBase(pg, r, T, k) {
 }
 function sheetRoomLabels(pg, r, T, k) {
   const sol = solveRoom(r), pts = sol.pts, n = pts.length;
-  // Wandmaße innen an der Wand
+  // Wall dimensions inside along the wall
   for (let i = 0; i < n; i++) {
     const a = pts[i], b = pts[(i + 1) % n], A = T(a), B = T(b);
     if (dist(A, B) < 7) continue;
@@ -239,19 +239,19 @@ function sheetRoomLabels(pg, r, T, k) {
     const lt = wallLabelText(r, sol, i), txt = lt.t.replace('🔒', '');
     pg.text(lt.st === 'est' ? txt.replace('≈', '~') : txt, m[0] + q[0] * 2.6, m[1] + q[1] * 2.6, {size: 7, font: lt.st === 'meas' ? 'B' : 'I', color: lt.st === 'est' ? SH.est : SH.ink, align: 'center', valign: 'middle', rot: readableRot(B[0] - A[0], B[1] - A[1]), bg: '#fff', pad: 0.35});
   }
-  // Diagonalen
+  // Diagonals
   r.diags.forEach(d => {
     if (d.a >= n || d.b >= n) return;
     const A = T(pts[d.a]), B = T(pts[d.b]), m = lerp(A, B, .5), v = mv(d.len);
     pg.text(v != null ? pdfM(v) : '?', m[0], m[1], {size: 6.5, color: '#364fc7', align: 'center', valign: 'middle', rot: readableRot(B[0] - A[0], B[1] - A[1]), bg: '#fff', pad: 0.4});
   });
-  // Öffnungen: Breite / Höhe, Brüstung, gesperrter Abstand zur Ecke
+  // Openings: width / height, sill, locked distance to the corner
   r.openings.forEach(o => {
     const sp = openingSpan(r, o), g = sp.g, t = wallT(r, o.wall), out = g.n, inw = mul(out, -1);
     const a = g.at(Math.max(sp.s0, 0)), b = g.at(Math.min(sp.s1, g.L)), A = T(a), B = T(b), rot = readableRot(B[0] - A[0], B[1] - A[1]);
     const ob = linkedOf(r, o) || o, val = (m, e) => mv(m) != null ? pdfM(mv(m)) : '~' + fmt(e, 2);
     const q = [inw[0], -inw[1]], qo = [out[0], -out[1]], mid = lerp(A, B, .5), tt = t * k;
-    if (o.type === 'roofwin') {   // Dachfenster: Breite / Länge, Unterkante (0.7)
+    if (o.type === 'roofwin') {   // Roof windows: width / length, lower edge (0.7)
       const rg = roofWinGeom(r, o), Q = rg.Q.map(T), c = lerp(lerp(Q[0], Q[1], .5), lerp(Q[2], Q[3], .5), .5);
       pg.text('DFF ' + val(ob.w, sp.w) + ' / ' + val(ob.h, EST.roofwin[1]), c[0], c[1] - 1.4, {size: 5.5, color: SH.blue, align: 'center', valign: 'middle', rot, font: mv(ob.w) != null ? 'B' : 'I'});
       pg.text('UK ' + val(ob.sill, rg.z0), c[0], c[1] + 1.6, {size: 5.5, color: SH.blue, align: 'center', valign: 'middle', rot, font: mv(ob.sill) != null ? 'H' : 'I'});
@@ -260,7 +260,7 @@ function sheetRoomLabels(pg, r, T, k) {
       pg.text('Gaube ' + val(ob.w, sp.w), c[0], c[1], {size: 6.5, font: 'B', color: '#a0522d', align: 'center', valign: 'middle', rot});
     } else if (!sp.linked || o.type !== 'door') {
       const e = EST[o.type] || [sp.w, 2, 0];
-      // Fenster: Breite/Höhe und Brüstung außen vor der Wand, Tür: innen
+      // Windows: width/height and sill outside the wall, doors: inside
       const txt = val(ob.w, sp.w) + ' / ' + val(ob.h, e[1]), win = o.type === 'window', d1 = win ? -(tt + 2.6) : 6.2, d2 = win ? -(tt + 5.2) : 9;
       const pos = d => [mid[0] + q[0] * d, mid[1] + q[1] * d];
       pg.text(txt, ...pos(d1), {size: 6, color: SH.blue, align: 'center', valign: 'middle', rot, font: mv(ob.w) != null ? 'B' : 'I'});
@@ -278,18 +278,18 @@ function sheetRoomLabels(pg, r, T, k) {
       }
     }
   });
-  // Wandstärke zum Nachbarraum
+  // Wall thickness to the neighbouring room
   if (r.dock && r.dock.wall < n) {
     const i = r.dock.wall, a = pts[i], b = pts[(i + 1) % n], o = outN(norm(sub(b, a))), t = wallT(r, i), m = T(add(lerp(a, b, .5), mul(o, t / 2)));
     if (t * k > 2.2) pg.text(fmt(t * 100, 1).replace(/,0$/, ''), m[0], m[1], {size: 5.5, color: '#555', align: 'center', valign: 'middle', rot: readableRot(T(b)[0] - T(a)[0], T(b)[1] - T(a)[1])});
   }
-  // Raumname, Fläche, Wohnfläche, Höhe
+  // Room name, area, living area, height
   const rf = roomRoof(r), c = T(polyCentroid(pts)), e = rf.est ? '~' : '';
-  const net = rf.ded && rf.ded.area > 1e-4;   // Einbauten abgezogen (0.7)
+  const net = rf.ded && rf.ded.area > 1e-4;   // Built-ins deducted (0.7)
   const lines = [[(r.nr ? r.nr + ' ' : '') + (r.name || 'Raum') + (r.outside ? ' (außen)' : ''), 9, 'B'], [pdfA(net ? rf.area : sol.area) + ' m²' + (net ? ' netto' : ''), 7.5, 'H']];
   if (rf.sloped || r.outside || net) lines.push(['Wfl. ' + e + pdfA(rf.woflv) + ' m² (WoFlV' + (r.outside ? ', ' + ((r.outF || 0.25) === 0.5 ? '1/2' : '1/4') : '') + ')', 6.5, 'H']);
   if (!r.outside && !rf.sloped) lines.push(['LH ' + (mv(r.h) != null ? fmt(mv(r.h), 2) : '~' + fmt(roomH(r), 2)) + ' m', 6.5, 'H']);
-  if (mv(r.fz) != null) { const dz = roomDz(r); lines.push(['FB ' + (dz >= 0 ? '+' : '−') + fmt(Math.abs(dz), 3) + ' m (zu ' + (floorOf(r).name || 'Geschoss') + ')', 6, 'B', '#5f3dc4']); }   // Splitlevel (0.8)
+  if (mv(r.fz) != null) { const dz = roomDz(r); lines.push(['FB ' + (dz >= 0 ? '+' : '−') + fmt(Math.abs(dz), 3) + ' m (zu ' + (floorOf(r).name || 'Geschoss') + ')', 6, 'B', '#5f3dc4']); }   // Split level (0.8)
   const st = typeof roomStatus === 'function' ? roomStatus(r) : null;
   if (st && (st.level === 'err' || st.level === 'warn')) lines.push(['Raum schließt nicht', 6, 'I', '#c92a2a']);
   const rph = (P.photos || []).filter(ph => ph.pdf !== false && ph.room === r.id && !ph.sec && !(ph.wall != null && ph.wall < n)).sort((a, b) => a.n - b.n);
@@ -298,7 +298,7 @@ function sheetRoomLabels(pg, r, T, k) {
   const bw = Math.max(...lines.map(l => pdfTextWidth(l[0], l[1], l[2]))) + 3;
   pg.polygon([[c[0] - bw / 2, h0 - 3.4], [c[0] + bw / 2, h0 - 3.4], [c[0] + bw / 2, h0 + (lines.length - 1) * 3.8 + 2], [c[0] - bw / 2, h0 + (lines.length - 1) * 3.8 + 2]], {fill: '#fff', alpha: 0.85});
   lines.forEach((l, j) => pg.text(l[0], c[0], h0 + j * 3.8, {size: l[1], font: l[2], align: 'center', valign: 'middle', color: l[3] || SH.ink}));
-  // Fotos an Wänden: Kennung im Wandband, wo keine Öffnung ist (innen stehen die Maße, außen die Fenstermaße)
+  // Photos on walls: label in the wall band where there is no opening (dimensions are inside, window dimensions outside)
   const byWall = new Map();
   (P.photos || []).filter(ph => ph.pdf !== false && ph.room === r.id && !ph.sec && ph.wall != null && ph.wall < n).sort((a, b) => a.n - b.n)
     .forEach(ph => { if (!byWall.has(ph.wall)) byWall.set(ph.wall, []); byWall.get(ph.wall).push('F' + ph.n); });
@@ -311,19 +311,19 @@ function sheetRoomLabels(pg, r, T, k) {
   });
 }
 
-/* ---------- Schnitte (wahrer Schnitt aus sectionProfile, wie in der App) ---------- */
+/* ---------- Sections (true section from sectionProfile, as in the app) ---------- */
 function sheetSections(S, floors) {
   const list = [];
   floors.forEach(f => P.rooms.filter(r => r.floor === f.id && !r.hidden).forEach(r => r.sections.forEach(s => { const pr = sectionProfile(r, s); if (pr) list.push({f, r, s, pr}); else S.notes.push('Schnitt ' + s.name + ' trifft keine Wand und fehlt.'); })));
   if (!list.length) return;
   const {M, PW, PH} = S, area = {x: M, y: S.top + 2, w: PW - 2 * M, h: PH - S.top - S.bot - 14};
-  const MT = 16, MB = 11, GAP = 6;   // Ränder oben/unten in mm für Beschriftungen
+  const MT = 16, MB = 11, GAP = 6;   // Top/bottom margins in mm for labels
   list.forEach(it => {
     const {r, pr} = it, E = pr.ends;
-    const thick = k => { const t = wallT(r, E[k].wall); return Math.min(t / E[k].cos, 3 * t); };   // schräg geschnittene Wand wirkt dicker
+    const thick = k => { const t = wallT(r, E[k].wall); return Math.min(t / E[k].cos, 3 * t); };   // a wall cut at an angle looks thicker
     it.tL = thick('L'); it.tR = thick('R');
     it.notes = P.notes.filter(nt => nt.sec === it.s.id);
-    const ops = sectionOpenings(r, it.s, pr.ln);   // seitlich Platz für Fenstermaße nur, wo welche sind
+    const ops = sectionOpenings(r, it.s, pr.ln);   // room at the sides for window dimensions only where there are some
     it.ML = ops.some(op => op.k === 'L') ? 24 : 10; it.MR = ops.some(op => op.k === 'R') ? 24 : 10;
     const bd = roofBand(r, pr, it.tL, it.tR), xs = [-it.tL, pr.W + it.tR], zs = [-0.22, Math.max(pr.maxZ, 1), ...(bd ? bd.outer.map(q => q[1]) : [])];
     it.notes.forEach(nt => (nt.type === 'text' ? [nt.p] : nt.pts || []).forEach(p => { if (p) { xs.push(p[0]); zs.push(p[1]); } }));
@@ -359,13 +359,13 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
   const col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length];
   const X = t => bx + ML + (t - it.x0) * k, Z = z => by + MT + (it.z1 - z) * k, pt = p => [X(p[0]), Z(p[1])];
   const vt = (v, e) => e ? '~' + fmt(v, 2) : pdfM(v), at = (v, e) => (e ? '~' : '') + fmt(v, 1) + '°';
-  // Titel
+  // Title
   const t1 = s.name + ' · ' + (r.nr ? r.nr + ' ' : '') + (r.name || 'Raum') + (P.floors.length > 1 ? ' (' + (f.name || 'Geschoss') + ')' : '');
   const w1 = pg.text(t1, bx, by + 3, {size: 9, font: 'B', valign: 'middle', color: col});
   const sph = secPhotos(s.id).filter(ph => ph.pdf !== false).sort((a, b) => a.n - b.n);
   const w2 = pg.text('von Wand ' + wallName(r, s.wall) + ' bis Wand ' + wallName(r, ln.wallEnd), bx + w1 + 3, by + 3, {size: 7.5, valign: 'middle', color: SH.gray});
   if (sph.length) pg.text((sph.length > 1 ? 'Fotos ' : 'Foto ') + sph.map(ph => 'F' + ph.n).join(', '), bx + w1 + w2 + 6, by + 3, {size: 6.5, font: 'B', color: '#fff', bg: PH_COL, pad: 0.5, valign: 'middle'});
-  // Beschriftung, die bereits gesetzten ausweicht
+  // Label that avoids labels already placed
   const placed = [];
   const lab = (txt, x, y, o = {}) => {
     const size = o.size || 6.5, font = o.est ? 'I' : (o.font || 'B'), w = pdfTextWidth(txt, size, font) + 1, h = size * 0.3528 + 1;
@@ -387,13 +387,13 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     [a, b].forEach(x => pg.line([x - 0.7, y + 0.7], [x + 0.7, y - 0.7], {color: SH.beam, w: 0.25}));
     lab(txt, (a + b) / 2, y + (below ? 2.4 : -2.2), {est: e, color: SH.beam, size: 6});
   };
-  // Boden
+  // Floor
   pg.polygon([[X(-tL - 0.3), Z(0)], [X(W + tR + 0.3), Z(0)], [X(W + tR + 0.3), Z(-0.22)], [X(-tL - 0.3), Z(-0.22)]], {fill: '#e7e3db'});
   pg.line([X(-tL - 0.3), Z(0)], [X(W + tR + 0.3), Z(0)], {color: SH.ink, w: 0.5});
-  // Raum
+  // Room
   pg.polygon(pr.pts.map(pt), {fill: '#fffdf9'});
   pg.polygon(pr.pts.map(pt), {fill: col, alpha: 0.06});
-  // Höhenlinien 1 m und 2 m (Grenzen nach WoFlV)
+  // Height lines 1 m and 2 m (limits according to WoFlV)
   const ops = sectionOpenings(r, s, ln), hlLeft = !ops.some(op => op.k === 'L');
   [1, 2].forEach(h => {
     if (pr.maxZ <= h) return;
@@ -401,20 +401,20 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     if (hlLeft) pg.text(fmt(h, 1) + ' m', X(-tL) - 1.2, Z(h), {size: 6, color: SH.hl[h], align: 'right', valign: 'middle'});
     else pg.text(fmt(h, 1) + ' m', X(W + tR) + 1.2, Z(h), {size: 6, color: SH.hl[h], valign: 'middle'});
   });
-  // Gauben: Fläche über dem Hauptdach, Hauptdach gestrichelt
+  // Dormers: area above the main roof, main roof dashed
   pr.dormers.forEach(q => {
     pg.polygon(q.map(pt), {fill: DORMER_COL, alpha: 0.12});
     const ta = Math.min(...q.map(v => v[0])), tb = Math.max(...q.map(v => v[0])), lm = segsToLine(clipSegs(pr.profM, ta, tb));
     if (lm.length > 1) pg.polyline(lm.map(pt), {color: '#b08968', w: 0.25, dash: [1.2, 0.8]});
   });
-  // Dachstärke (0.8): Band über Dach und Decke
+  // Roof thickness (0.8): band above roof and ceiling
   const band = roofBand(r, pr, tL, tR);
   if (band) { pg.polygon(band.poly.map(pt), {fill: '#ddd6c8'}); pg.polyline(band.outer.map(pt), {color: '#8a8478', w: 0.25}); }
-  roofWinSection(r, pr).forEach(({o, quads}) => quads.forEach(q => { pg.polygon(q.map(pt), {fill: '#4dabf7', alpha: 0.4}); pg.polygon(q.map(pt), {color: '#1c7ed6', w: 0.25}); }));   // Dachfenster in der Dachstärke
-  // geschnittene Wände
+  roofWinSection(r, pr).forEach(({o, quads}) => quads.forEach(q => { pg.polygon(q.map(pt), {fill: '#4dabf7', alpha: 0.4}); pg.polygon(q.map(pt), {color: '#1c7ed6', w: 0.25}); }));   // Roof windows in the roof thickness
+  // cut walls
   const hL = pr.pts[1][1], hR = pr.pts[pr.pts.length - 2][1];
   [[-tL, tL, hL], [W, tR, hR]].forEach(([xa, tw, hh]) => pg.polygon([[X(xa), Z(hh)], [X(xa + tw), Z(hh)], [X(xa + tw), Z(0)], [X(xa), Z(0)]], {fill: '#9b958a'}));
-  // Fenster und Türen in diesen Wänden, Maße außen
+  // Windows and doors in these walls, dimensions outside
   ops.forEach(op => {
     const L = op.k === 'L', xa = L ? -tL : W, tw = L ? tL : tR, z0 = op.sill, z1 = Math.min(op.sill + op.h, L ? hL : hR);
     if (z1 <= z0) return;
@@ -432,7 +432,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     if (op.type === 'window' && op.sill > 0.01) dim(0, op.sill, 'BRH ' + vt(op.sill, op.est.sill), op.est.sill);
     dim(z0, z0 + op.h, openingName(r, op.o) + ' ' + vt(op.h, op.est.h), op.est.h);
   });
-  // Pfetten / Balken im Querschnitt: Holz mit Kreuz
+  // Purlins / beams in cross-section: timber with a cross
   pr.beams.forEach(bp => bp.polys.forEach(q0 => {
     const q = q0.map(pt), xs = q.map(v => v[0]), ys = q.map(v => v[1]);
     pg.polygon(q, {fill: '#eadfce'});
@@ -442,9 +442,9 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     pg.restore();
     pg.polygon(q, {color: SH.beam, w: 0.3});
   }));
-  // Decke (Profil)
+  // Ceiling (profile)
   pg.polyline(pr.pts.map(pt), {color: col, w: 0.6});
-  // Kniestock bzw. Gaubenwand an den Enden
+  // Knee wall or dormer wall at the ends
   ['L', 'R'].forEach(kk => {
     const e = E[kk], sg = kk === 'L' ? pr.prof0[0] : pr.prof0[pr.prof0.length - 1]; if (!sg || !e.rv) return;
     const o = segOwner(rf, sg.pl), dir = e.dir, xd = e.x0 + dir * Math.min(0.25, W / 6);
@@ -455,7 +455,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
       if (e.rv.hk < dv.gh - 0.05) { const C = pt([e.x0, e.rv.hk]); pg.save().fillColor('#b08968'); pg.circle(C[0], C[1], 0.6).doFill(); pg.restore(); lab('Kniestock ' + vt(e.rv.hk, e.rv.est.hk), C[0] + dir * 1.8, C[1] + 2.4, {est: e.rv.est.hk, align: dir > 0 ? 'left' : 'right', size: 6}); }
     }
   });
-  // je Abschnitt: Neigung, Knick, Decke, Gaubendach
+  // per segment: pitch, kink, ceiling, dormer roof
   const groups = new Map();
   pr.prof0.forEach(sg => { const o = segOwner(rf, sg.pl), key = ownKey(o) + '#' + (o.seg || 0); if (!groups.has(key)) groups.set(key, {o, list: []}); groups.get(key).list.push(sg); });
   const endWalls = [E.L.wall, E.R.wall];
@@ -491,7 +491,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
       lab(openingName(r, vals.dormer) + ' Wand ' + vt(dv.gh, dv.est.gh), A[0], A[1] + 2.8, {est: dv.est.gh, color: DORMER_COL, size: 6});
     }
   });
-  // Pfetten: Unterkante, Abstand von ihrer Wand, Breite
+  // Purlins: underside, distance from their wall, width
   pr.beams.forEach(bp => {
     const st = bp.st, bm = sheetBeam(r, bp.bm), nm = beamName(r, bm), bv = beamVals(bm);
     const wa = wallAlong(r, st.wall, ln), tOf = d => (d - wa.dS) / wa.k, tc = (bp.ta + bp.tb) / 2;
@@ -504,7 +504,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     }
     if (!bp.visible) lab(nm + ' liegt über der Decke', X(tc), Z(st.z) - 2.4, {color: '#c92a2a', font: 'H', size: 6});
   });
-  // Einbauten im Schnitt (0.8): Innenwände und Stützen bis Höhe bzw. Decke, Bodenöffnungen gestrichelt unter dem Boden
+  // Built-ins in the section (0.8): interior walls and columns up to their height or the ceiling, floor openings dashed below the floor
   (r.parts || []).forEach(p0 => {
     if (p0.kind === 'slope' || !(p0.wall < r.walls.length)) return;
     const pgm = partGeom(r, p0);
@@ -516,7 +516,7 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
       if ((tb - ta) * k > 6) lab(partName(r, p0), X((ta + tb) / 2), Z((zb + z1) / 2), {size: 5.5, font: 'B', color: obj ? '#0b7285' : SH.ink});
     });
   });
-  // Balken quer (Kehlbalken, 0.8): längs geschnitten schraffiert, dahinter gestrichelt, quer geschnitten mit Kreuz
+  // Cross beams (collar beams, 0.8): cut lengthwise hatched, behind dashed, cut across with a cross
   kehlSection(r, pr).forEach(ks => {
     const bm = sheetBeam(r, ks.kg.bm), nm = beamName(r, bm), kv = ks.kg.kv;
     ks.polys.forEach(q0 => {
@@ -526,12 +526,12 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     });
     if (ks.kind !== 'view') dimV(ks.tc, 0, ks.kg.z, nm + ' UK ' + vt(ks.kg.z, kv.est.z), kv.est.z, 0.3, 1);
   });
-  // Breite (aus dem Grundriss)
+  // Width (from the plan)
   const yb = Z(-0.22) + 3.5;
   pg.line([X(0), yb], [X(W), yb], {color: '#555', w: 0.2});
   [0, W].forEach(x => pg.line([X(x), yb - 1.2], [X(x), yb + 1.2], {color: '#555', w: 0.2}));
   pg.text(pdfM(W) + ' (aus Grundriss)', X(W / 2), yb + 2.6, {size: 6.5, align: 'center', valign: 'middle', color: '#555'});
-  // waagrechte Lage der Knicke über dem Schnitt
+  // horizontal position of the kinks above the section
   const kx = pr.line0.filter(p => p[1] > 0 && p[0] > 1e-3 && p[0] < W - 1e-3).map(p => p[0]).filter((x, i, A) => i === 0 || x - A[i - 1] > 1e-3);
   if (kx.length) {
     const xs = [0, ...kx, W], yk = Z(band ? Math.max(pr.maxZ, ...band.outer.map(q => q[1])) : pr.maxZ) - 3;
@@ -539,14 +539,14 @@ function sheetSection(pg, it, bx, by, k, ML, MT) {
     xs.forEach(x => pg.line([X(x), yk - 0.8], [X(x), yk + 0.8], {color: '#b3ada3', w: 0.2}));
     for (let i = 0; i < xs.length - 1; i++) if ((xs[i + 1] - xs[i]) * k > 7) pg.text(fmt(xs[i + 1] - xs[i], 2), X((xs[i] + xs[i + 1]) / 2), yk - 1.8, {size: 6, align: 'center', valign: 'middle', color: '#8a847a'});
   }
-  // Notizen dieses Schnitts
+  // Notes of this section
   it.notes.forEach(nt => {
     if (nt.type === 'text' && nt.p) String(nt.text || '').split('\n').forEach((l, j) => pg.text(l, X(nt.p[0]), Z(nt.p[1]) + j * 3.6, {size: 8, font: 'B', color: nt.color || SH.note, valign: 'top'}));
     else if (nt.pts && nt.pts.length > 1) pg.polyline(nt.pts.map(pt), {color: nt.color || SH.note, w: 0.3});
   });
 }
 
-/* ---------- Flächentabelle ---------- */
+/* ---------- Area table ---------- */
 function roomFacts(r) {
   const sol = solveRoom(r), rf = roomRoof(r), maxZ = rf.maxZ != null ? rf.maxZ : rf.top;
   return {sol, rf, area: rf.area, perim: sol.perim, lh: rf.sloped ? maxZ : roomH(r), lhEst: rf.sloped ? rf.est : mv(r.h) == null,
@@ -606,13 +606,13 @@ function sheetAreaTable(S, floors) {
     'Volumen: Luftraum bis zur Dach- bzw. Deckenfläche (mit Gauben, Pfetten abgezogen). ~ = enthält geschätzte Werte (Neigung, Kniestock oder Höhe noch nicht gemessen).']);
 }
 
-/* ---------- Maßliste ---------- */
+/* ---------- Dimension list ---------- */
 const SRC_TXT = {laser: 'Laser', hand: 'eingetippt', lock: 'geschätzt, gesperrt'};
 function roomFieldPaths(r) {
   const out = [], id = r.id;
   r.walls.forEach((w, i) => out.push(['Wand ' + wallName(r, i), 'w:' + id + ':' + i, i, 'Länge']));
   out.push(['Raum', 'h:' + id]);
-  if (mv(r.fz) != null) out.push(['Raum', 'fz:' + id]);   // Fußboden höher/tiefer (0.8)
+  if (mv(r.fz) != null) out.push(['Raum', 'fz:' + id]);   // Floor higher/lower (0.8)
   r.corners.forEach((c, i) => { if (c.mode === 'fix') out.push(['Ecke ' + letter(i), 'c:' + id + ':' + i]); });
   r.diags.forEach(d => out.push(['Diagonale', 'd:' + id + ':' + d.id]));
   r.openings.forEach(o => {
@@ -620,10 +620,10 @@ function roomFieldPaths(r) {
     (o.type === 'window' || o.type === 'roofwin' ? ['w', 'h', 'sill', 'd'] : o.type === 'dormer' ? ['w', 'd', 'gh', 'ga'] : ['w', 'h', 'd']).forEach(k => out.push([nm, 'o:' + id + ':' + o.id + ':' + k]));
     if (o.type === 'dormer') (o.kinks || []).forEach(kk => [kinkKey(kk), 'a'].forEach(k => out.push([nm, 'o:' + id + ':' + o.id + ':K' + kk.id + '_' + k])));
   });
-  // Dach an der Wand (Kniestock, Neigung, Knicke), Pfetten, Lage der Schnitte
+  // Roof at the wall (knee wall, pitch, kinks), purlins, position of the sections
   r.walls.forEach((w, i) => { if (w.roof && w.roof.on) { const nm = 'Dach über Wand ' + wallName(r, i); ['hk', 'a'].forEach(k => out.push([nm, 'rf:' + id + ':' + i + ':' + k])); (w.roof.kinks || []).forEach(kk => [kinkKey(kk), 'a'].forEach(k => out.push([nm, 'rf:' + id + ':' + i + ':K' + kk.id + '_' + k]))); } });
   (r.beams || []).forEach(bm => beamOrder(bm).forEach(k => out.push([beamName(r, bm) + ' (Wand ' + wallName(r, bm.wall) + ')', 'b:' + id + ':' + bm.id + ':' + k])));
-  (r.parts || []).forEach(pt => partListKeys(pt).forEach(k => out.push([partName(r, pt) + ' (Wand ' + wallName(r, pt.wall) + ')', 'e:' + id + ':' + pt.id + ':' + k])));   // Einbauten (0.7)
+  (r.parts || []).forEach(pt => partListKeys(pt).forEach(k => out.push([partName(r, pt) + ' (Wand ' + wallName(r, pt.wall) + ')', 'e:' + id + ':' + pt.id + ':' + k])));   // Built-ins (0.7)
   r.sections.forEach(s => out.push(['Schnitt ' + s.name, 's:' + id + ':' + s.id + ':d']));
   if (r.dock) out.push(['Nachbarraum', 'k:' + id]);
   return out;
@@ -643,7 +643,7 @@ function sheetMeasureList(S, floors) {
       else if (path.startsWith('w:')) { const calc = sol.wallState[wi] === 'calc'; val = (calc ? '' : '~') + fmt(sol.lens[wi], calc ? P.settings.decimals : 2); src = calc ? 'berechnet' : 'geschätzt (Skizze)'; it = true; }
       else {
         const e = fd.est ? fd.est() : null; if (e == null) return;
-        if (/^[os]:.*:d$/.test(path)) return;   // Lage ohne Messung nicht aufführen
+        if (/^[os]:.*:d$/.test(path)) return;   // don't list a position without a measurement
         val = '~' + (ang ? fmt(e, 1) + '°' : fmt(e, 2)); src = 'geschätzt'; it = true;
       }
       const tm = m && m.at ? new Date(m.at).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '';
@@ -654,7 +654,7 @@ function sheetMeasureList(S, floors) {
   sheetTable(S, 'Maßliste', 'alle Messwerte mit Herkunft', cols, rows, ['Herkunft: Laser = vom Bosch-Laser übernommen, eingetippt = von Hand eingegeben, berechnet = aus anderen Maßen bestimmt, geschätzt = aus der Skizze bzw. Standardwert (nicht gemessen).']);
 }
 
-/* ---------- Fotos ---------- */
+/* ---------- Photos ---------- */
 async function photoJpegForPdf(id) {
   const rec = await PhotoDB.get(id); if (!rec || !rec.full) return null;
   let blob = rec.full;
@@ -686,7 +686,7 @@ async function sheetPhotos(S) {
   }
   if (missing) S.notes.push(missing + ' Bild(er) fehlen im Browser-Speicher.');
 }
-// Markierungen eines Fotos als Vektoren über dem Bild (tf: Bildpixel → mm)
+// Marks of a photo as vectors on top of the image (tf: image pixels → mm)
 function sheetMarks(pg, ph, tf) {
   const Tm = p => [tf.ox + p[0] * tf.s, tf.oy + p[1] * tf.s], C = pvCalc(ph);
   (ph.marks || []).forEach(m => {

@@ -1,14 +1,14 @@
-/* MessApp – Zeichnen: Schnittansicht
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
+/* MessApp – drawing: section view
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
 
-   Ab 0.5 ist der Schnitt der echte Schnitt durch das Raummodell (roof.js). Die Werte gehören zu Wand,
-   Gaube, Pfette oder Raum. Zahl antippen = Schnell-Eingabe (messen oder eintippen), Bauteil antippen =
-   wählen; Kreise zum Ziehen erscheinen nur am gewählten Bauteil. */
+   Since 0.5 the section is the true section through the room model (roof.js). The values belong to a wall,
+   dormer, purlin or room. Tap a number = quick entry (measure or type), tap an element =
+   select; drag circles appear only on the selected element. */
 'use strict';
 
-let secHits = [];   // Auswahlflächen im Schnitt: {own, a, b} (Linie) | {own, poly, score} (Fläche)
+let secHits = [];   // Selection areas in the section: {own, a, b} (line) | {own, poly, score} (area)
 
-// Fenster und Türen, die der Schnitt an seinen beiden Enden trifft
+// Windows and doors hit by the section at either end
 function sectionOpenings(r, s, ln) {
   const out = [];
   [['L', s.wall, ln.pos], ['R', ln.wallEnd, posOnWall(r, ln.wallEnd, ln.E)]].forEach(([k, w, pos]) => {
@@ -29,7 +29,7 @@ function drawSection(id) {
   const {r, s} = f, pr = sectionProfile(r, s);
   if (!pr) { label('Dieser Schnitt trifft keine gegenüberliegende Wand. Im Grundriss neu ziehen.', CW / 2, CH / 2, {color: '#d6336c'}); return; }
   const {ln, W, rf} = pr, E = pr.ends;
-  const thick = k => { const t = wallT(r, E[k].wall); return Math.min(t / E[k].cos, 3 * t); };   // schräg geschnittene Wand wirkt dicker
+  const thick = k => { const t = wallT(r, E[k].wall); return Math.min(t / E[k].cos, 3 * t); };   // a wall cut at an angle looks thicker
   const tL = thick('L'), tR = thick('R');
   const col = SEC_COLORS[sectionIndex(s) % SEC_COLORS.length];
   let T = SV[id];
@@ -42,11 +42,11 @@ function drawSection(id) {
   const selK = ownKey(UI.ssel), isSel = o => !!selK && ownKey(o) === selK;
   const est = b => b ? '≈' : '';
   const RID = r.id;
-  // Beschriftung, die man antippen kann (öffnet die Schnell-Eingabe); weicht bereits gesetzten Beschriftungen senkrecht aus
+  // Tappable label (opens quick entry); moves perpendicular out of the way of labels already placed
   const placed = [];
   const tlab = (txt, x, y, path, own, isEst, align = 'center', color = '#1c6fd1', size = 12) => {
     const act = UI.active === path || QE.path === path;
-    { let fm = null; try { const f = path && field(path); fm = f && f.get(); } catch (e) {} if (fm && fm.src === 'lock' && !txt.includes('🔒')) txt = '🔒' + txt; }   // gesperrte Werte immer erkennbar
+    { let fm = null; try { const f = path && field(path); fm = f && f.get(); } catch (e) {} if (fm && fm.src === 'lock' && !txt.includes('🔒')) txt = '🔒' + txt; }   // locked values always recognisable
     ctx.font = (isEst ? 'italic ' : '') + (isEst ? 400 : 700) + ' ' + size + 'px -apple-system, Segoe UI, sans-serif';
     const w0 = ctx.measureText(txt).width + 8, x0 = align === 'left' ? x - 4 : align === 'right' ? x - w0 + 4 : x - w0 / 2;
     const hit = yy => placed.some(q => x0 < q[2] && x0 + w0 > q[0] && yy - 11 < q[3] && yy + 11 > q[1]);
@@ -69,20 +69,20 @@ function drawSection(id) {
     [a, b].forEach(x => { ctx.beginPath(); ctx.moveTo(x - 3, y + 3); ctx.lineTo(x + 3, y - 3); ctx.stroke(); });
     tlab(txt, (a + b) / 2, y + (below ? 13 : -11), path, own, isEst, 'center', '#8d6e63', 11);
   };
-  // Boden und Hilfslinien
+  // Floor and guide lines
   ctx.fillStyle = '#e7e3db'; ctx.fillRect(X(-tL - 0.6), Z(0), (W + tL + tR + 1.2) * T.s, 0.22 * T.s);
   ctx.beginPath(); ctx.moveTo(X(-tL - 0.6), Z(0)); ctx.lineTo(X(W + tR + 0.6), Z(0)); ctx.strokeStyle = '#1d1d1f'; ctx.lineWidth = 2; ctx.stroke();
   if (mv(r.fz) != null) { const dz = roomDz(r); label('Fußboden ' + (dz >= 0 ? '+' : '−') + fmtM(Math.abs(dz)) + ' zu ' + (floorOf(r).name || 'Geschoss'), X(-tL - 0.6) + 4, Z(0) + 0.11 * T.s, {size: 11, weight: 600, color: '#fff', bg: '#7048e8', align: 'left'}); }
-  const opsSec = sectionOpenings(r, s, ln), hlLeft = !opsSec.some(op => op.k === 'L');   // Beschriftung der Hilfslinien dort, wo keine Fenstermaße stehen
+  const opsSec = sectionOpenings(r, s, ln), hlLeft = !opsSec.some(op => op.k === 'L');   // Labels of the guide lines where no window dimensions are
   [1, 2].forEach(h => {
     ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.moveTo(X(0), Z(h)); ctx.lineTo(X(W), Z(h)); ctx.strokeStyle = '#c9c4ba'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
     if (hlLeft) label(fmt(h, 2) + ' m', X(-tL) - 8, Z(h), {size: 10, color: '#a09a90', align: 'right', weight: 500});
     else label(fmt(h, 2) + ' m', X(W) + tR * T.s + 8, Z(h), {size: 10, color: '#a09a90', align: 'left', weight: 500});
   });
-  // Raum
+  // Room
   const pp = pr.pts.map(pt);
   ctx.beginPath(); poly(pp); ctx.fillStyle = '#fffdf9'; ctx.fill(); ctx.fillStyle = hexA(col, 0.06); ctx.fill();
-  // Gauben: Fläche über dem Hauptdach, Hauptdach gestrichelt
+  // Dormers: area above the main roof, main roof dashed
   pr.dormers.forEach(pg => {
     const tm = (Math.min(...pg.map(q => q[0])) + Math.max(...pg.map(q => q[0]))) / 2, sg = pr.prof0.find(x => tm >= x.t0 && tm <= x.t1);
     const own = sg ? segOwner(rf, sg.pl) : null;
@@ -91,7 +91,7 @@ function drawSection(id) {
     if (lm.length > 1) { ctx.beginPath(); poly(lm.map(pt), false); ctx.setLineDash([5, 4]); ctx.strokeStyle = '#b08968'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
     if (own && own.kind === 'dormer') secHits.push({own: {kind: 'dormer', id: own.id}, poly: pg.map(pt), score: 6});
   });
-  // Dachstärke: Band über Dach, Gaubendach und Decke (wie die Wandstärke), Außenkante dünn
+  // Roof thickness: band above roof, dormer roof and ceiling (like the wall thickness), thin outer edge
   const band = roofBand(r, pr, tL, tR);
   if (band) {
     ctx.beginPath(); poly(band.poly.map(pt)); ctx.fillStyle = '#ddd6c8'; ctx.fill();
@@ -100,14 +100,14 @@ function drawSection(id) {
     ctx.strokeStyle = 'rgba(155,149,138,.35)'; ctx.lineWidth = 0.8; ctx.stroke(); ctx.restore();
     ctx.beginPath(); poly(band.outer.map(pt), false); ctx.strokeStyle = '#8a8478'; ctx.lineWidth = 1.2; ctx.stroke();
   }
-  // geschnittene Wände
+  // cut walls
   const hL = pr.pts[1][1], hR = pr.pts[pr.pts.length - 2][1];
   [['L', -tL, tL, hL], ['R', W, tR, hR]].forEach(([k, xa, tw, hh]) => {
     const own = {kind: 'roof', wall: E[k].wall};
     ctx.fillStyle = isSel(own) ? '#c98b5e' : '#9b958a'; ctx.fillRect(X(xa), Z(hh), tw * T.s, hh * T.s);
     secHits.push({own, poly: [[X(xa), Z(hh)], [X(xa + tw), Z(hh)], [X(xa + tw), Z(0)], [X(xa), Z(0)]], score: 9});
   });
-  // geschnittene Fenster und Türen in diesen Wänden
+  // cut windows and doors in these walls
   opsSec.forEach(op => {
     const xa = op.k === 'L' ? -tL : W, tw = op.k === 'L' ? tL : tR, z0 = op.sill, z1 = Math.min(op.sill + op.h, op.k === 'L' ? hL : hR);
     if (z1 <= z0) return;
@@ -118,7 +118,7 @@ function drawSection(id) {
     if (op.type === 'window') { const xm = xa + tw / 2; [-0.012, 0.012].forEach(dx => { ctx.beginPath(); ctx.moveTo(X(xm + dx), Z(z0)); ctx.lineTo(X(xm + dx), Z(z1)); ctx.stroke(); }); }
     else { ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(X(xa + tw / 2), Z(z0)); ctx.lineTo(X(xa + tw / 2), Z(z1)); ctx.stroke(); ctx.setLineDash([]); }
     secHits.push({own, poly: [[X(xa) - 4, Z(z1)], [X(xa + tw) + 4, Z(z1)], [X(xa + tw) + 4, Z(z0)], [X(xa) - 4, Z(z0)]], score: 1});
-    // Maße außen neben der Wand: Brüstung und Höhe
+    // Dimensions outside next to the wall: sill and height
     const xo = op.k === 'L' ? -tL - 0.18 : W + tR + 0.18, al = op.k === 'L' ? 'right' : 'left', sx = op.k === 'L' ? -8 : 8;
     const pth = 'o:' + RID + ':' + op.o.id + ':';
     const dim = (za, zb, txt, key, e) => {
@@ -130,7 +130,7 @@ function drawSection(id) {
     if (op.type === 'window' && op.sill > 0.01) dim(0, op.sill, 'Brüstung ' + est(op.est.sill) + fmtM(op.sill), 'sill', op.est.sill);
     dim(z0, z0 + op.h, openingName(r, op.o) + ' ' + est(op.est.h) + fmtM(op.h), 'h', op.est.h);
   });
-  // Pfetten / Balken im Querschnitt (geschnitten: Holz mit Kreuz)
+  // Purlins / beams in cross-section (cut: timber with a cross)
   pr.beams.forEach(bp => {
     const own = {kind: 'beam', id: bp.bm.id}, sl = isSel(own);
     bp.polys.forEach(pg => {
@@ -143,7 +143,7 @@ function drawSection(id) {
       secHits.push({own, poly: q, score: 0});
     });
   });
-  // Decke (Profil) und Auswahl
+  // Ceiling (profile) and selection
   ctx.beginPath(); poly(pp, false); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
   pr.prof.forEach(sg => {
     const own = segOwner(rf, sg.pl), A = pt([sg.t0, sg.z0]), B = pt([sg.t1, sg.z1]);
@@ -151,7 +151,7 @@ function drawSection(id) {
     if (isSel(own)) { ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.strokeStyle = SEL_COL; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke(); ctx.lineCap = 'butt'; }
   });
 
-  // --- Beschriftung an den Enden: Kniestock bzw. Gaubenwand ---
+  // --- Labels at the ends: knee wall or dormer wall ---
   ['L', 'R'].forEach(k => {
     const e = E[k], sg = k === 'L' ? pr.prof0[0] : pr.prof0[pr.prof0.length - 1]; if (!sg || !e.rv) return;
     const o = segOwner(rf, sg.pl), x0 = e.x0, dir = e.dir, xd = x0 + dir * Math.min(0.25, W / 6), rown = {kind: 'roof', wall: e.wall};
@@ -167,8 +167,8 @@ function drawSection(id) {
     }
   });
   drawPartsSection(r, pr, {X, Z, tlab, s: T.s});
-  drawKehlSection(r, pr, {X, Z, tlab, dimV, s: T.s});   // Balken quer, z. B. Kehlbalken (kehl.js)   // Einbauten und Dachfenster (parts.js), unter den Beschriftungen
-  // --- Beschriftung je Abschnitt: Neigungen, Knicke, Decke, Gaubendach ---
+  drawKehlSection(r, pr, {X, Z, tlab, dimV, s: T.s});   // Cross beams, e.g. collar beams (kehl.js)   // Built-ins and roof windows (parts.js), below the labels
+  // --- Labels per segment: pitches, kinks, ceiling, dormer roof ---
   const groups = new Map();
   pr.prof0.forEach(sg => { const o = segOwner(rf, sg.pl), key = ownKey(o) + '#' + (o.seg || 0); if (!groups.has(key)) groups.set(key, {o, list: []}); groups.get(key).list.push(sg); });
   const endWalls = [E.L.wall, E.R.wall];
@@ -209,7 +209,7 @@ function drawSection(id) {
       const M = pt([(sg.t0 + sg.t1) / 2, (sg.z0 + sg.z1) / 2]);
       tlab(txt, M[0], M[1] - 16, aPath, own, aEst);
     }
-    if (kink) {   // Knick: Punkt und Höhe bzw. Abstand von der Wand
+    if (kink) {   // Kink: point and height or distance from the wall
       const ks = vals.segs[j], wa = wallAlong(r, o.kind === 'roof' ? o.wall : vals.dormer.wall, ln);
       const tk = Math.abs(wa.k) > 0.05 ? (ks.d0 - wa.dS) / wa.k : NaN;
       if (isFinite(tk) && tk > -0.02 && tk < W + 0.02) {
@@ -224,7 +224,7 @@ function drawSection(id) {
       tlab(openingName(r, vals.dormer) + ' Wand ' + est(dv.est.gh) + fmtM(dv.gh), A[0], A[1] + 16, pre + 'gh', own, dv.est.gh, 'center', DORMER_COL, 11);
     }
   });
-  // --- Pfetten: Unterkante, Abstand von ihrer Wand, Breite ---
+  // --- Purlins: underside, distance from their wall, width ---
   pr.beams.forEach(bp => {
     const st = bp.st, bm = bp.bm, own = {kind: 'beam', id: bm.id}, pb = 'b:' + RID + ':' + bm.id + ':', nm = beamName(r, bm), bv = beamVals(bm);
     const wa = wallAlong(r, st.wall, ln), tOf = d => (d - wa.dS) / wa.k, tc = (bp.ta + bp.tb) / 2;
@@ -237,12 +237,12 @@ function drawSection(id) {
     }
     if (!bp.visible) label(nm + ' liegt über der Decke', X(tc), Z(st.z) - 12, {size: 11, color: '#d6336c'});
   });
-  // Breite (aus dem Grundriss)
+  // Width (from the plan)
   const yb = Z(0) + 0.22 * T.s + 18;
   ctx.beginPath(); ctx.moveTo(X(0), yb); ctx.lineTo(X(W), yb); ctx.strokeStyle = '#555'; ctx.lineWidth = 1; ctx.stroke();
   [0, W].forEach(x => { ctx.beginPath(); ctx.moveTo(X(x), yb - 6); ctx.lineTo(X(x), yb + 6); ctx.stroke(); });
   label(fmtM(W) + ' (aus Grundriss)', X(W / 2), yb + 14, {size: 12, weight: 500, color: '#555'});
-  // waagrechte Lage der Knicke
+  // horizontal position of the kinks
   const kx = pr.line0.filter(p => p[1] > 0 && p[0] > 1e-3 && p[0] < W - 1e-3).map(p => p[0]).filter((x, i, A) => i === 0 || x - A[i - 1] > 1e-3);
   if (kx.length) {
     const xs = [0, ...kx, W], yk = Z(band ? Math.max(pr.maxZ, ...band.outer.filter(q => q[0] >= 0 && q[0] <= W).map(q => q[1])) : pr.maxZ) - 16;
@@ -250,22 +250,22 @@ function drawSection(id) {
     xs.forEach(x => { ctx.beginPath(); ctx.moveTo(X(x), yk - 4); ctx.lineTo(X(x), yk + 4); ctx.stroke(); });
     for (let i = 0; i < xs.length - 1; i++) if ((xs[i + 1] - xs[i]) * T.s > 40) label(fmt(xs[i + 1] - xs[i], 2), X((xs[i] + xs[i + 1]) / 2), yk - 10, {size: 11, weight: 500, color: '#8a847a'});
   }
-  // Kreise zum Ziehen: nur am gewählten Bauteil und nur für noch nicht gemessene Werte
+  // Drag circles: only on the selected element and only for values not yet measured
   secHandles = sectionHandles(r, pr, X, Z);
   secHandles.forEach(hh => { ctx.beginPath(); ctx.arc(hh.x, hh.y, 8, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = SEL_COL; ctx.lineWidth = 2.5; ctx.stroke(); });
-  if (typeof drawPhotosSection === 'function') drawPhotosSection(s, pr);   // [Fotos] Fotos im Schnitt (unter den Notizen)
+  if (typeof drawPhotosSection === 'function') drawPhotosSection(s, pr);   // [Photos] photos in the section (below the notes)
   drawNotes();
   drawToolOverlay();
   if (typeof G !== 'undefined' && G && G.kind === 'dragSec' && G.lbl) label(G.lbl, G.lp[0], G.lp[1] - 26, {size: 12, bg: '#1c6fd1', color: '#fff'});
   $('#status3').textContent = s.name + ' · ' + r.name + ' · von Wand ' + wallName(r, s.wall) + ' bis Wand ' + wallName(r, ln.wallEnd) +
     (UI.ssel ? (secHandles.length ? ' · Kreise ziehen zum Schätzen' : '') : ' · Bauteil antippen zum Bearbeiten, Zahl antippen zum Messen');
 }
-// Griffe des gewählten Bauteils (Lage im Schnitt über den Abstand zu seiner Wand)
+// Handles of the selected element (position in the section via the distance to its wall)
 function sectionHandles(r, pr, X, Z) {
   const sel = UI.ssel, out = []; if (!sel) return out;
   const {ln, W} = pr;
   const H = (kind, t, z, extra) => { if (!isFinite(t) || t < -0.05 || t > W + 0.05) return; out.push(Object.assign({kind, x: X(t), y: Z(z), t, z, own: sel}, extra)); };
-  const profHandles = (segs, base, z0m, a0m, kinds, extra) => {   // Kniestock/Gaubenwand, Neigung, Knicke
+  const profHandles = (segs, base, z0m, a0m, kinds, extra) => {   // Knee wall/dormer wall, pitch, kinks
     const wa = wallAlong(r, base, pr.ln); if (Math.abs(wa.k) < 0.05) return;
     const tOf = d => (d - wa.dS) / wa.k, ex = Object.assign({wa}, extra);
     if (z0m) H(kinds[0], tOf(0), segs[0].z0, ex);
@@ -298,7 +298,7 @@ function sectionHandles(r, pr, X, Z) {
   }
   return out;
 }
-// Bauteil unter dem Finger im Schnitt
+// Element under the finger in the section
 function secHitAt(p) {
   let best = null, bs = 16;
   secHits.forEach(h => {

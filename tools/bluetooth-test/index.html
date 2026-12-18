@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser-Verbindungstest</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f5,#0f1513);--card:light-dark(#ffffff,#18201d);--ink:light-dark(#111816,#e8eeeb);--mute:light-dark(#5b6763,#9aa8a3);--line:light-dark(#dde3e0,#2a3531);--acc:#00884a;--acc2:light-dark(#e3f4ea,#12301f);--bad:#c62828;--warn:#b26a00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow-x:clip}
+header{background:var(--acc);color:#fff;padding:18px 20px 16px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:26px;line-height:1.1}
+header p{margin:2px 0 0;opacity:.85;font-size:14px}
+.pill{display:inline-block;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.18);font-weight:600;font-size:15px}
+.pill.ok{background:#fff;color:var(--acc)}
+.pill.busy{background:#ffd84a;color:#111}
+.pill.off{background:rgba(0,0,0,.25)}
+main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.wide{grid-column:1/-1}}
+.warn{background:var(--bad);color:#fff;padding:14px 18px;border-radius:10px;font-weight:600}
+.warn[hidden]{display:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.card h2{margin:0 0 12px;font-size:18px}
+.readout{background:var(--acc2);border-color:transparent;text-align:center;padding:22px 18px}
+.readout .lbl{font-weight:600;color:var(--mute)}
+.readout .val{font-size:clamp(48px,11vw,96px);font-weight:700;line-height:1.05;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin:6px 0}
+.readout .sub{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.flash{animation:fl .9s ease-out}
+@keyframes fl{0%{background:#ffd84a}100%{background:var(--acc2)}}
+@media(prefers-reduced-motion:reduce){.flash{animation:none}}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button{font:inherit;font-weight:600;min-height:48px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;touch-action:manipulation}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffd84a;outline-offset:2px}
+.hint{color:var(--mute);font-size:14px;margin:10px 0 0}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.custom{display:grid;gap:10px;margin-top:6px}
+input[type=text],select{font:16px/1.3 ui-monospace,Menlo,monospace;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-height:48px}
+label.chk{display:flex;gap:8px;align-items:center;min-height:44px}
+label.chk input{width:22px;height:22px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;font-size:13px}
+td.v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.raw{font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere}
+.empty{color:var(--mute);font-size:14px}
+textarea{width:100%;height:340px;font:12.5px/1.45 ui-monospace,Menlo,monospace;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical;white-space:pre;overflow:auto}
+ol,ul{margin:0;padding-left:22px}
+li{margin:4px 0}
+h3{font-size:16px;margin:18px 0 8px}
+code{font:13px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:99px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+footer{color:var(--mute);font-size:13px;text-align:center;padding:4px 16px 28px}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;background:#ffd84a;color:#111;margin-left:6px;vertical-align:middle}
+.badge.b{background:var(--acc);color:#fff}
+.det{display:block;font:12px/1.4 ui-monospace,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere;margin-top:2px}
+td.sig{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.act{text-align:right}
+td.act button{min-height:44px;padding:8px 12px}
+.scanning{background:#ffd84a!important;color:#111!important;border-color:#ffd84a!important}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Laser-Verbindungstest</h1>
+    <p>Bosch UniversalDistance 50C · Web Bluetooth · Testseite v5</p>
+  </div>
+  <span id="status" class="pill off">Nicht verbunden</span>
+</header>
+
+<main>
+  <div id="warn" class="warn wide" hidden></div>
+
+  <section class="card readout wide" id="readout">
+    <div class="lbl" id="rType">Letzter Messwert</div>
+    <div class="val" id="rVal">–</div>
+    <div class="sub" id="rSub">Nach dem Verbinden am Laser messen. Der Wert erscheint hier.</div>
+  </section>
+
+  <section class="card">
+    <h2>1 · Verbinden</h2>
+    <div class="row">
+      <button id="bFind" class="primary">Laser suchen</button>
+      <button id="bScan">Umgebung scannen</button>
+      <button id="bAll">Alle Geräte zeigen</button>
+      <button id="bLast">Letzten Laser verbinden</button>
+      <button id="bRe" disabled>Neu verbinden</button>
+      <button id="bOff" disabled>Trennen</button>
+    </div>
+    <p class="hint">„Umgebung scannen“ sucht 20 Sekunden lang und schreibt alle Geräte mit Signalstärke unten in eine Liste und ins Protokoll. „Laser suchen“ und „Alle Geräte zeigen“ öffnen die Auswahl von Bluefy.</p>
+    <div class="custom" style="margin-top:14px">
+      <input type="text" id="nameIn" placeholder="Name beginnt mit … (z. B. Teil der Seriennummer)" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="bName">Nur Geräte mit diesem Namensanfang zeigen</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Befehle testen</h2>
+    <div class="row" id="cmds"></div>
+    <p class="hint">„Messen (Fernauslöser)“ wirkt wie die Messtaste: 1× tippen schaltet den Laser an, 2× tippen misst.</p>
+    <details>
+      <summary>Eigenen Befehl senden (Hex)</summary>
+      <div class="custom">
+        <input type="text" id="hexIn" placeholder="z. B. C0 41 00" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <label class="chk"><input type="checkbox" id="crcChk" checked> Prüfsumme (CRC-8) anhängen</label>
+        <select id="chSel"><option value="">Schreib-Kanal: automatisch</option></select>
+        <button id="bSend" disabled>Senden</button>
+      </div>
+    </details>
+  </section>
+
+  <section class="card wide" id="nearCard" hidden>
+    <h2>Geräte in der Nähe</h2>
+    <p class="hint" style="margin:0 0 10px">Stärkstes Signal steht oben. Halte den Laser direkt ans iPad, dann sollte er ganz oben stehen. „neu“ markiert Geräte, die beim vorigen Scan noch nicht da waren: einmal mit Bluetooth am Laser aus scannen, dann mit Bluetooth an.</p>
+    <table>
+      <thead><tr><th>Signal</th><th>Gerät</th><th></th></tr></thead>
+      <tbody id="near"></tbody>
+    </table>
+  </section>
+
+  <section class="card wide">
+    <h2>Empfangene Messwerte</h2>
+    <table>
+      <thead><tr><th>Zeit</th><th>Art</th><th>Wert</th><th>Rohdaten</th></tr></thead>
+      <tbody id="meas"><tr><td colspan="4" class="empty">Noch keine Messwerte.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card wide">
+    <h2>Protokoll</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="bCopy" class="primary">Protokoll kopieren</button>
+      <button id="bShare" hidden>Teilen</button>
+      <button id="bClear">Leeren</button>
+    </div>
+    <textarea id="log" readonly></textarea>
+  </section>
+
+  <section class="card wide">
+    <h2>So läuft der Test</h2>
+    <ol>
+      <li>Die Bosch-App MeasureOn schließen oder dort trennen. Der Laser hält nur eine Verbindung gleichzeitig.</li>
+      <li>Am Laser die Bluetooth-Taste drücken. Ohne Verbindung schaltet sich Bluetooth nach etwa 3 Minuten wieder ab.</li>
+      <li>Oben „Laser suchen“ tippen. Erscheint der Laser dort nicht, „Alle Geräte zeigen“ nehmen: Er heißt „UD 50C …“. Später reicht „Letzten Laser verbinden“, ganz ohne Auswahlliste.</li>
+      <li>Steht oben „Verbunden“, am Laser ganz normal messen. Der Wert sollte groß oben erscheinen.</li>
+      <li>Danach die Befehls-Knöpfe durchprobieren: Piepton, Messen (Fernauslöser), Messen (Direktbefehl), Akkustand.</li>
+      <li>„Protokoll kopieren“ tippen und den Text in den Chat einfügen.</li>
+    </ol>
+    <h3>Annahmen, die dieser Test prüft</h3>
+    <ul>
+      <li>Der UniversalDistance 50C spricht das Bosch-„MT protocol“ (Befehlssatz 2.5.0), wie die Vorgänger PLR 30 C/50 C und GLM 50 C.</li>
+      <li>Laut nRF Connect meldet sich der Laser ohne Namen, mit Bosch-Herstellerdaten (0x02A6) und dem Dienst <code>FDE8</code>. Welche Dienste er nach dem Verbinden anbietet, zeigt das Protokoll.</li>
+      <li>Bei den Vorgängern: Bluetooth-Dienst <code>00005301-0000-0041-5253-534f46540000</code> mit Merkmal <code>00004301-…</code> (PLR-Reihe) oder Dienst <code>02a6c0d0-0451-4000-b000-fb3210111989</code> (GLM-Reihe). Die Seite fragt beide ab und listet alles, was sie findet.</li>
+      <li>Nach dem Befehl „AutoSync an“ schickt der Laser jede Messung selbst, als 32-Bit-Gleitkommazahl in Metern.</li>
+      <li>Prüfsumme: CRC-8 mit Polynom 0xA6 und Startwert 0xAA, nachgerechnet aus Bosch-Beispielbefehlen.</li>
+    </ul>
+  </section>
+</main>
+<footer>Grundlage: Bosch „MT protocol LRF command set 2.5.0“ und die Projekte PointerEvent/bosch-plr-demo, piannucci/pymtprotocol und philipptrenz/BOSCH-GLM-rangefinder auf GitHub.</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+
+// --- Known UUIDs (assumptions from predecessor models) ---
+const SVC_PLR = '00005301-0000-0041-5253-534f46540000';
+const CH_PLR1 = '00004301-0000-0041-5253-534f46540000';
+const CH_PLR2 = '00004302-0000-0041-5253-534f46540000';
+const SVC_GLM = '02a6c0d0-0451-4000-b000-fb3210111989';
+const CH_GLM  = '02a6c0d1-0451-4000-b000-fb3210111989';
+const SVC_FDE8 = '0000fde8-0000-1000-8000-00805f9b34fb'; // UniversalDistance 50C (nRF Connect)
+const CH_FDE8  = '02a6c0d2-0451-4000-b000-fb3210111989'; // only characteristic in service FDE8: writeWithoutResponse + notify
+const SVC_DIS = '0000180a-0000-1000-8000-00805f9b34fb';
+const SVC_BAT = '0000180f-0000-1000-8000-00805f9b34fb';
+const OPT = [SVC_FDE8, SVC_PLR, SVC_GLM, SVC_DIS, SVC_BAT];
+const BOSCH_SVCS = [SVC_FDE8, SVC_PLR, SVC_GLM];
+const PREFIXES = ['Bosch', 'BOSCH', 'PLR', 'GLM', 'UD', 'Universal', 'Advanced', 'PLM', 'EXLM'];
+const UUID_NAMES = {
+  [SVC_PLR]: 'Bosch-Dienst (PLR-Reihe)', [CH_PLR1]: 'Bosch-Merkmal 4301', [CH_PLR2]: 'Bosch-Merkmal 4302',
+  [SVC_GLM]: 'Bosch-Dienst (GLM-Reihe)', [CH_GLM]: 'Bosch-Merkmal GLM',
+  [SVC_FDE8]: 'Bosch-Dienst FDE8 (UniversalDistance)', [CH_FDE8]: 'Bosch-Merkmal C0D2',
+  [SVC_DIS]: 'Geräteinformation', [SVC_BAT]: 'Batterie'
+};
+const DIS_CHARS = {
+  '00002a29-0000-1000-8000-00805f9b34fb': 'Hersteller',
+  '00002a24-0000-1000-8000-00805f9b34fb': 'Modellnummer',
+  '00002a26-0000-1000-8000-00805f9b34fb': 'Firmware',
+  '00002a27-0000-1000-8000-00805f9b34fb': 'Hardware',
+  '00002a28-0000-1000-8000-00805f9b34fb': 'Software'
+};
+const BAT_LEVEL = '00002a19-0000-1000-8000-00805f9b34fb';
+
+// Status codes of a reply (from philipptrenz/BOSCH-GLM-rangefinder)
+const STATUS = {0: 'OK', 1: 'Zeitüberschreitung', 3: 'Prüfsummenfehler', 4: 'Unbekannter Befehl', 5: 'Zugriffsebene unzulässig', 8: 'Hardwarefehler', 10: 'Gerät nicht bereit'};
+// DevMode in the Exchange Data Container (command 85): [name, unit]
+const MODES = {
+  0: ['Statusereignis', ''], 1: ['Länge', 'm'], 2: ['Dauermessung', 'm'], 3: ['Fläche, Teil 1', 'm'], 4: ['Fläche', 'm²'],
+  5: ['Volumen, Teil 1', 'm'], 6: ['Volumen, Teil 2', 'm'], 7: ['Volumen', 'm³'], 8: ['Winkel', '°'], 9: ['Winkel, Dauer', '°'],
+  10: ['Indirekte Höhe', 'm'], 11: ['Indirekte Länge', 'm'], 12: ['Doppelt indirekte Höhe, Teil 1', 'm'], 13: ['Doppelt indirekte Höhe', 'm'],
+  14: ['Wandfläche, Teil 1', 'm'], 15: ['Wandfläche', 'm²'], 16: ['Länge addiert', 'm'], 17: ['Länge subtrahiert', 'm'],
+  18: ['Fläche addiert', 'm²'], 19: ['Fläche subtrahiert', 'm²'], 20: ['Volumen addiert', 'm³'], 21: ['Volumen subtrahiert', 'm³'],
+  22: ['Libelle', '°'], 23: ['Libelle, Dauer', '°'], 59: ['Temperatur und Akku', '%'], 60: ['Gerätemodus', ''],
+  61: ['Winkelbezug', ''], 62: ['Messbezug', ''], 63: ['Fehlermeldung', '']
+};
+// Mode in the sync container (command 80, GLM series)
+const SYNC_MODES = {1: ['Länge', 'm'], 2: ['Fläche', 'm²'], 3: ['Volumen', 'm³'], 4: ['Winkel', '°'], 5: ['Schiene', '°'], 6: ['Min/Max', 'm'], 7: ['Indirekte Höhe', 'm'], 8: ['Indirekte Länge', 'm'], 9: ['Doppelt indirekte Höhe', 'm'], 10: ['Wandfläche', 'm²'], 11: ['Einstellungen', ''], 12: ['Kalibrierung', ''], 13: ['Messliste', '']};
+const REF = ['Vorderkante', 'Stativ', 'Hinterkante', 'Pin'];
+
+// --- Helpers ---
+const h2 = b => b.toString(16).padStart(2, '0').toUpperCase();
+const hex = a => Array.from(a, h2).join(' ');
+const ascii = a => Array.from(a, b => (b >= 32 && b < 127) ? String.fromCharCode(b) : '·').join('');
+function crc8(bytes) {
+  let c = 0xAA;
+  for (const b of bytes) { c ^= b; for (let i = 0; i < 8; i++) c = (c & 0x80) ? ((c << 1) ^ 0xA6) & 0xFF : (c << 1) & 0xFF; }
+  return c;
+}
+function frame(cmd, data = []) { const f = [0xC0, cmd, data.length, ...data]; f.push(crc8(f)); return new Uint8Array(f); }
+// Bluefy delivers UUIDs upper-case and shortened (e.g. "FDE8"), Chrome lower-case and long
+function normUuid(u) {
+  u = String(u).toLowerCase();
+  if (/^[0-9a-f]{4}$/.test(u)) return '0000' + u + '-0000-1000-8000-00805f9b34fb';
+  if (/^[0-9a-f]{8}$/.test(u)) return u + '-0000-1000-8000-00805f9b34fb';
+  return u;
+}
+const shortId = u => UUID_NAMES[normUuid(u)] || u;
+function num(v, unit) {
+  const d = unit === '°' ? 1 : unit === '%' ? 0 : 3;
+  return v.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d});
+}
+
+// --- Protocol ---
+const logEl = $('log');
+const lines = [];
+function log(msg) {
+  const t = new Date();
+  lines.push(t.toLocaleTimeString('de-DE') + '.' + String(t.getMilliseconds()).padStart(3, '0') + '  ' + msg);
+  logEl.value = lines.join('\n');
+  logEl.scrollTop = logEl.scrollHeight;
+}
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2200); }
+function setStatus(text, cls) { const s = $('status'); s.textContent = text; s.className = 'pill ' + (cls || 'off'); }
+
+// --- State ---
+let dev = null, server = null, wChar = null, allChars = [], queue = Promise.resolve(), lastCmd = null, buf = [], bufT = null, manualOff = false;
+
+// --- Commands ---
+const CMDS = [
+  {label: 'Messen (Fernauslöser)', cmd: 86, data: [0], note: 'Befehl 86, Messtaste fernbedient'},
+  {label: 'Messen (Direktbefehl)', cmd: 64, data: [0], note: 'Befehl 64, Einzelmessung Vorderkante'},
+  {label: 'Piepton', fn: beep},
+  {label: 'Laser an', cmd: 65, note: 'Befehl 65'},
+  {label: 'Laser aus', cmd: 66, note: 'Befehl 66'},
+  {label: 'Akkustand', cmd: 75, note: 'Befehl 75'},
+  {label: 'Gerätename', cmd: 5, note: 'Befehl 5'},
+  {label: 'AutoSync an', cmd: 85, data: [1, 0], note: 'Befehl 85, Laser sendet Messungen selbst'},
+  {label: 'AutoSync aus', cmd: 85, data: [0, 0], note: 'Befehl 85'}
+];
+$('cmds').innerHTML = CMDS.map((c, i) => `<button data-i="${i}" disabled>${c.label}</button>`).join('');
+
+function enable(on) {
+  document.querySelectorAll('#cmds button').forEach(b => b.disabled = !on);
+  $('bSend').disabled = !on;
+  $('bOff').disabled = !on;
+  $('bRe').disabled = on || !dev;
+}
+
+function send(bytes, label, ch) {
+  const target = ch || wChar;
+  if (!target) { log('✗ Kein Schreib-Kanal gefunden. Erst verbinden, dann siehe Dienste-Liste im Protokoll.'); return Promise.resolve(); }
+  queue = queue.then(async () => {
+    lastCmd = (bytes[0] === 0xC0) ? bytes[1] : null;
+    log('→ ' + hex(bytes) + (label ? '   (' + label + ')' : '') + (ch ? '   an ' + shortId(ch.uuid) : ''));
+    try {
+      const p = target.properties;
+      if (p.write && target.writeValueWithResponse) await target.writeValueWithResponse(bytes);
+      else if (!p.write && p.writeWithoutResponse && target.writeValueWithoutResponse) await target.writeValueWithoutResponse(bytes);
+      else await target.writeValue(bytes);
+    } catch (e) { log('✗ Senden fehlgeschlagen: ' + e.name + ': ' + e.message); }
+    await new Promise(r => setTimeout(r, 60));
+  });
+  return queue;
+}
+
+async function beep() {
+  await send(frame(69), 'Piepser an');
+  await new Promise(r => setTimeout(r, 300));
+  await send(frame(70), 'Piepser aus');
+}
+
+// --- Connecting ---
+function errText(e) {
+  if (e && (e.name || e.message)) return e.name + ': ' + e.message;
+  let s; try { s = JSON.stringify(e); } catch (_) {}
+  return (s && s !== '{}' ? s : String(e)) + ' (meist: Auswahl abgebrochen oder kein Gerät gewählt)';
+}
+
+async function find(all, prefix) {
+  if (!navigator.bluetooth) { log('✗ Web Bluetooth ist in diesem Browser nicht verfügbar.'); toast('Kein Web Bluetooth – bitte Bluefy nutzen'); return; }
+  const strFilters = [{services: [SVC_FDE8]}, {services: [SVC_PLR]}, {services: [SVC_GLM]}, ...PREFIXES.map(p => ({namePrefix: p}))];
+  const opts = prefix ? {filters: [{namePrefix: prefix}], optionalServices: OPT}
+    : all ? {acceptAllDevices: true, optionalServices: OPT}
+    : {filters: [{services: [0xFDE8]}, ...strFilters], optionalServices: OPT};
+  log(prefix ? 'Geräteauswahl geöffnet: Name beginnt mit „' + prefix + '“' : all ? 'Geräteauswahl geöffnet: alle Geräte' : 'Geräteauswahl geöffnet: Bosch-Filter (FDE8)');
+  let d;
+  const t0 = Date.now();
+  try { d = await navigator.bluetooth.requestDevice(opts); }
+  catch (e) {
+    if (!all && !prefix && Date.now() - t0 < 700) {
+      log('   Filter sofort abgelehnt (' + errText(e) + '), versuche ohne Kurzkennung');
+      try { d = await navigator.bluetooth.requestDevice({filters: strFilters, optionalServices: OPT}); }
+      catch (e2) { log('✗ Keine Auswahl: ' + errText(e2)); return; }
+    } else {
+      log('✗ Keine Auswahl: ' + errText(e));
+      if (!all && !prefix) log('   Tipp: „Alle Geräte zeigen“ nehmen, der Laser heißt dort „UD 50C …“.');
+      return;
+    }
+  }
+  await useDevice(d);
+}
+
+async function reconnectLast() {
+  const bt = navigator.bluetooth;
+  if (!bt || typeof bt.getDevices !== 'function') { log('✗ Dieser Browser kann frühere Geräte nicht abrufen.'); return; }
+  let ds = [];
+  try { ds = await bt.getDevices(); } catch (e) { log('✗ Frühere Geräte nicht abrufbar: ' + errText(e)); return; }
+  log('Früher erlaubte Geräte: ' + (ds.length ? ds.map(x => '„' + (x.name || '(ohne Namen)') + '“').join(', ') : 'keine'));
+  let last = null; try { last = localStorage.getItem('laserId'); } catch (_) {}
+  const d = ds.find(x => x.id === last) || ds.find(x => /^UD|bosch|plr|glm/i.test(x.name || '')) || ds[0];
+  if (!d) { log('   Noch kein Gerät erlaubt. Einmal über „Alle Geräte zeigen“ verbinden.'); return; }
+  await useDevice(d);
+}
+
+const devsWithListener = new WeakSet();
+async function useDevice(d) {
+  if (scanning) stopScan();
+  if (dev && dev !== d && dev.gatt && dev.gatt.connected) { manualOff = true; dev.gatt.disconnect(); }
+  dev = d;
+  log('✓ Gerät gewählt: „' + (dev.name || '(ohne Namen)') + '“');
+  if (!devsWithListener.has(dev)) { dev.addEventListener('gattserverdisconnected', onDisc); devsWithListener.add(dev); }
+  return connect();
+}
+
+async function connect() {
+  setStatus('Verbinde …', 'busy');
+  manualOff = false;
+  try { server = await dev.gatt.connect(); log('✓ GATT-Verbindung steht'); }
+  catch (e) { log('✗ Verbindung fehlgeschlagen: ' + e.name + ': ' + e.message); setStatus('Nicht verbunden', 'off'); enable(false); return false; }
+  try { localStorage.setItem('laserId', dev.id); } catch (_) {}
+  try { await discover(); }
+  catch (e) { log('✗ Fehler beim Einrichten: ' + e.name + ': ' + e.message); }
+  return true;
+}
+
+// --- Scanning the surroundings ---
+const near = new Map();
+let prevIds = null, scanObj = null, scanT = null, scanning = false, drawT = null;
+const BOSCH_NAME = /bosch|plr|glm|universal|advanced|distance|ud ?50|ud ?40/i;
+
+function apiList() {
+  const names = new Set();
+  let o = navigator.bluetooth;
+  while (o && o !== Object.prototype) { Object.getOwnPropertyNames(o).forEach(n => names.add(n)); o = Object.getPrototypeOf(o); }
+  names.delete('constructor');
+  return [...names].sort().join(', ');
+}
+function describe(x) {
+  if (x === undefined || x === null) return String(x);
+  if (typeof x !== 'object') return typeof x + ' ' + String(x);
+  const names = new Set();
+  let o = x;
+  while (o && o !== Object.prototype) { Object.getOwnPropertyNames(o).forEach(n => names.add(n)); o = Object.getPrototypeOf(o); }
+  names.delete('constructor');
+  return 'Objekt {' + [...names].join(', ') + '}';
+}
+function entries(m) {
+  const out = [];
+  if (!m) return out;
+  try {
+    if (typeof m.forEach === 'function' && !Array.isArray(m)) m.forEach((v, k) => out.push([k, v]));
+    else Object.keys(m).forEach(k => out.push([k, m[k]]));
+  } catch (_) {}
+  return out;
+}
+function anyHex(v) {
+  try {
+    if (v instanceof DataView) return hex(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    if (v instanceof ArrayBuffer) return hex(new Uint8Array(v));
+    if (v && v.buffer instanceof ArrayBuffer) return hex(new Uint8Array(v.buffer, v.byteOffset || 0, v.byteLength));
+    if (Array.isArray(v)) return hex(v);
+  } catch (_) {}
+  return String(v);
+}
+function companyHex(k) { const n = Number(k); return isNaN(n) ? String(k) : '0x' + n.toString(16).padStart(4, '0').toUpperCase(); }
+function isBosch(n) {
+  return BOSCH_NAME.test(n.name) || n.uuids.some(u => BOSCH_SVCS.includes(normUuid(u))) || n.mfr.some(m => m.startsWith('0x02A6'));
+}
+function nearLabel(n) {
+  return (n.name || '(ohne Namen)') + ' · ' + (n.rssi === null ? '?' : n.rssi) + ' dBm' +
+    (n.uuids.length ? ' · Dienste ' + n.uuids.map(shortId).join(', ') : '') +
+    (n.mfr.length ? ' · Herstellerdaten ' + n.mfr.join(' | ') : '') +
+    (n.svcData.length ? ' · Dienstdaten ' + n.svcData.join(' | ') : '') +
+    (n.isNew ? ' · NEU' : '') + (isBosch(n) ? ' · BOSCH?' : '');
+}
+function nearSorted() {
+  return [...near.values()].sort((a, b) => (isBosch(b) - isBosch(a)) || ((b.rssi ?? -999) - (a.rssi ?? -999)));
+}
+
+function onAdv(e) {
+  const d = e.device || {};
+  const id = d.id || e.id || e.name || d.name || ('?' + near.size);
+  const name = e.name || d.name || '';
+  const rssi = typeof e.rssi === 'number' ? e.rssi : null;
+  const uuids = Array.from(e.uuids || []).map(String);
+  const mfr = entries(e.manufacturerData).map(([k, v]) => companyHex(k) + ': ' + anyHex(v));
+  const svcData = entries(e.serviceData).map(([k, v]) => shortId(String(k)) + ': ' + anyHex(v));
+  let n = near.get(id);
+  if (!n) {
+    n = {id, name, rssi, uuids, mfr, svcData, dev: null, count: 0, isNew: prevIds ? !prevIds.has(id) : false};
+    near.set(id, n);
+  }
+  n.count++;
+  if (name) n.name = name;
+  if (rssi !== null) n.rssi = n.rssi === null ? rssi : Math.max(n.rssi, rssi);
+  if (uuids.length) n.uuids = uuids;
+  if (mfr.length) n.mfr = mfr;
+  if (svcData.length) n.svcData = svcData;
+  if (d.gatt) n.dev = d;
+  if (n.count === 1) log('  Gefunden: ' + nearLabel(n));
+  if (!drawT) drawT = setTimeout(drawNear, 1000);
+}
+
+function drawNear() {
+  drawT = null;
+  const tb = $('near');
+  tb.textContent = '';
+  const list = nearSorted();
+  if (!list.length) {
+    const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 3; td.className = 'empty';
+    td.textContent = scanning ? 'Suche läuft …' : 'Keine Geräte gefunden.';
+    return;
+  }
+  for (const n of list) {
+    const tr = tb.insertRow();
+    const s = tr.insertCell(); s.className = 'sig'; s.textContent = n.rssi === null ? '–' : n.rssi + ' dBm';
+    const c = tr.insertCell();
+    const b = document.createElement('strong'); b.textContent = n.name || '(ohne Namen)'; c.appendChild(b);
+    if (isBosch(n)) { const g = document.createElement('span'); g.className = 'badge b'; g.textContent = 'Bosch?'; c.appendChild(g); }
+    if (n.isNew) { const g = document.createElement('span'); g.className = 'badge'; g.textContent = 'neu'; c.appendChild(g); }
+    const det = [n.uuids.length ? 'Dienste: ' + n.uuids.map(shortId).join(', ') : '', n.mfr.length ? 'Herstellerdaten: ' + n.mfr.join(' | ') : '', n.svcData.length ? 'Dienstdaten: ' + n.svcData.join(' | ') : ''].filter(Boolean).join(' · ');
+    if (det) { const dd = document.createElement('span'); dd.className = 'det'; dd.textContent = det; c.appendChild(dd); }
+    const a = tr.insertCell(); a.className = 'act';
+    const btn = document.createElement('button'); btn.textContent = 'Verbinden';
+    btn.addEventListener('click', () => connectNear(n));
+    a.appendChild(btn);
+  }
+}
+
+async function startScan() {
+  const bt = navigator.bluetooth;
+  if (!bt) { log('✗ Web Bluetooth ist in diesem Browser nicht verfügbar.'); return; }
+  if (scanning) return stopScan();
+  log('Umgebungssuche gestartet. Funktionen dieses Browsers: ' + apiList());
+  near.clear();
+  $('nearCard').hidden = false;
+  if (typeof bt.addEventListener === 'function') bt.addEventListener('advertisementreceived', onAdv);
+  else bt.onadvertisementreceived = onAdv;
+  const opts = {acceptAllAdvertisements: true, keepRepeatedDevices: true};
+  try {
+    if (typeof bt.requestLEScan === 'function') {
+      scanObj = await bt.requestLEScan(opts);
+      log('  Suche läuft über requestLEScan, Rückgabe: ' + describe(scanObj));
+    } else if (typeof bt.watchAdvertisements === 'function') {
+      scanObj = await bt.watchAdvertisements(opts);
+      log('  Suche läuft über watchAdvertisements (Bluefy), Rückgabe: ' + describe(scanObj));
+    } else {
+      log('✗ Dieser Browser bietet keine Umgebungssuche (weder requestLEScan noch watchAdvertisements).');
+      log('   Bluefy kann das laut App-Store-Notizen, es lässt sich aber in den Bluefy-Einstellungen abschalten. Dort nachsehen, einschalten, Seite neu laden.');
+      unhook();
+      return;
+    }
+  } catch (e) {
+    log('✗ Umgebungssuche nicht möglich: ' + e.name + ': ' + e.message);
+    log('   Eventuell ist die Funktion in den Bluefy-Einstellungen ausgeschaltet.');
+    unhook();
+    return;
+  }
+  scanning = true;
+  $('bScan').textContent = 'Suche stoppen';
+  $('bScan').classList.add('scanning');
+  drawNear();
+  scanT = setTimeout(stopScan, 20000);
+}
+
+function unhook() {
+  const bt = navigator.bluetooth;
+  if (!bt) return;
+  if (typeof bt.removeEventListener === 'function') bt.removeEventListener('advertisementreceived', onAdv);
+  if (bt.onadvertisementreceived === onAdv) bt.onadvertisementreceived = null;
+}
+
+function stopScan() {
+  clearTimeout(scanT);
+  if (!scanning) return;
+  const bt = navigator.bluetooth;
+  try {
+    if (scanObj && typeof scanObj.stop === 'function') scanObj.stop();
+    else if (typeof bt.unwatchAdvertisements === 'function') bt.unwatchAdvertisements();
+  } catch (e) { log('  Stoppen meldet: ' + e.message); }
+  unhook();
+  scanning = false;
+  scanObj = null;
+  $('bScan').textContent = 'Umgebung scannen';
+  $('bScan').classList.remove('scanning');
+  const list = nearSorted();
+  log('Umgebungssuche beendet: ' + list.length + ' Geräte' + (list.length ? ', stärkstes Signal zuerst:' : ''));
+  list.forEach((n, i) => log('  ' + (i + 1) + '. ' + nearLabel(n)));
+  if (!list.length) log('  Keine Bluetooth-Signale empfangen. Bluetooth-Erlaubnis für Bluefy prüfen.');
+  prevIds = new Set(near.keys());
+  drawNear();
+}
+
+async function connectNear(n) {
+  if (scanning) stopScan();
+  if (n.dev && n.dev.gatt) {
+    log('Verbinde direkt mit „' + (n.name || 'ohne Namen') + '“ …');
+    if (await useDevice(n.dev)) return;
+    log('   Direkt ging nicht, öffne die Auswahl mit Filter.');
+  }
+  const f = n.name ? [{name: n.name}] : n.uuids.length ? [{services: [n.uuids[0]]}] : null;
+  if (!f) { log('✗ Das Gerät hat weder Namen noch Dienste. Bitte „Alle Geräte zeigen“ nehmen.'); return; }
+  log('Geräteauswahl gefiltert auf ' + JSON.stringify(f));
+  try { await useDevice(await navigator.bluetooth.requestDevice({filters: f, optionalServices: OPT})); }
+  catch (e) { log('✗ Keine Auswahl: ' + errText(e)); }
+}
+
+async function discover() {
+  let services = [];
+  try { services = await server.getPrimaryServices(); }
+  catch (e) {
+    log('   Dienste-Liste ohne Filter nicht möglich (' + e.message + '), frage bekannte Dienste einzeln ab');
+    for (const u of OPT) { try { services.push(await server.getPrimaryService(u)); } catch (_) {} }
+  }
+  log('Gefundene Dienste: ' + services.length);
+  allChars = [];
+  for (const s of services) {
+    log('  Dienst ' + shortId(s.uuid) + (UUID_NAMES[s.uuid] ? '  (' + s.uuid + ')' : ''));
+    let chars = [];
+    try { chars = await s.getCharacteristics(); }
+    catch (e) { log('    ✗ Merkmale nicht lesbar: ' + e.message); continue; }
+    for (const c of chars) {
+      const p = c.properties;
+      const props = ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter(k => p[k]).join(', ');
+      log('    Merkmal ' + c.uuid + '  [' + props + ']');
+      allChars.push({c, svc: normUuid(s.uuid), uuid: normUuid(c.uuid)});
+    }
+  }
+
+  // Read device information and battery (if present)
+  for (const {c, uuid} of allChars) {
+    const lbl = DIS_CHARS[uuid];
+    if ((lbl || uuid === BAT_LEVEL) && c.properties.read) {
+      try {
+        const v = await c.readValue();
+        const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+        log('  ' + (lbl ? lbl + ': „' + new TextDecoder().decode(b).replace(/\0+$/, '') + '“' : 'Batterie (Standarddienst): ' + b[0] + ' %'));
+      } catch (e) { log('  ' + (lbl || 'Batterie') + ' nicht lesbar: ' + e.message); }
+    }
+  }
+
+  // Choose the write channel
+  const pick = u => allChars.find(x => x.uuid === u && (x.c.properties.write || x.c.properties.writeWithoutResponse));
+  const w = pick(CH_FDE8) || pick(CH_PLR1) || pick(CH_GLM) || pick(CH_PLR2) ||
+            allChars.find(x => BOSCH_SVCS.includes(x.svc) && (x.c.properties.write || x.c.properties.writeWithoutResponse));
+  wChar = w ? w.c : null;
+  if (wChar) {
+    const p = wChar.properties;
+    const how = (p.write && wChar.writeValueWithResponse) ? 'writeValueWithResponse' : (!p.write && p.writeWithoutResponse && wChar.writeValueWithoutResponse) ? 'writeValueWithoutResponse' : 'writeValue';
+    log('✓ Schreib-Kanal: ' + shortId(wChar.uuid) + ' (Methode ' + how + ')');
+  } else log('✗ Kein bekannter Bosch-Schreib-Kanal gefunden');
+  if (!allChars.some(x => BOSCH_SVCS.includes(x.svc))) log('   Kein Bosch-Dienst sichtbar. Hilfreich: in nRF Connect mit dem Laser verbinden und die Dienste-Liste als Screenshot schicken.');
+
+  const sel = $('chSel');
+  sel.innerHTML = '<option value="">Schreib-Kanal: automatisch</option>' +
+    allChars.filter(x => x.c.properties.write || x.c.properties.writeWithoutResponse)
+      .map((x, i) => `<option value="${allChars.indexOf(x)}">${shortId(x.c.uuid)}</option>`).join('');
+
+  // Enable notifications (all Bosch characteristics with notify/indicate)
+  let subs = 0;
+  for (const {c, svc} of allChars) {
+    if (!(c.properties.notify || c.properties.indicate)) continue;
+    if (!BOSCH_SVCS.includes(svc) && wChar) continue;
+    try {
+      c.addEventListener('characteristicvaluechanged', onNotify);
+      await c.startNotifications();
+      subs++;
+      log('✓ Empfang aktiv auf ' + shortId(c.uuid) + (c.properties.indicate ? ' (indicate)' : ' (notify)'));
+    } catch (e) { log('✗ Empfang auf ' + shortId(c.uuid) + ' nicht möglich: ' + e.message); }
+  }
+  if (!subs) log('✗ Keine Empfangs-Kanäle aktiv');
+
+  setStatus('Verbunden: ' + (dev.name || 'Gerät'), 'ok');
+  enable(true);
+
+  if (wChar) await send(frame(85, [1, 0]), 'AutoSync an: Laser soll Messungen selbst senden');
+  log('Bereit. Jetzt am Laser messen oder die Befehls-Knöpfe nutzen.');
+}
+
+function onDisc() {
+  log(manualOff ? 'Verbindung getrennt (Trennen gedrückt)' : '✗ Verbindung vom Gerät getrennt');
+  setStatus('Getrennt', 'off');
+  wChar = null;
+  enable(false);
+}
+
+// --- Receiving ---
+function onNotify(e) {
+  const v = e.target.value;
+  const bytes = Uint8Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+  log('← ' + hex(bytes) + '   [' + shortId(e.target.uuid) + ']');
+  feed(bytes);
+}
+
+function frameLen(a) {
+  if (a[0] === 0xC0) return a.length < 3 ? null : a[2] + 4; // Request from the device: C0 command length data CRC
+  if (a[0] > 0x3F) return -1;                                  // not an MT frame
+  return a.length < 2 ? null : a[1] + 3;                       // Reply: status length data CRC
+}
+
+function feed(bytes) {
+  clearTimeout(bufT);
+  buf.push(...bytes);
+  while (buf.length) {
+    const need = frameLen(buf);
+    if (need === -1 || need > 80) { log('   Unbekanntes Format, nicht ausgewertet'); buf = []; return; }
+    if (need === null || buf.length < need) {
+      bufT = setTimeout(() => { if (buf.length) { log('   Unvollständiger Rahmen verworfen: ' + hex(buf)); buf = []; } }, 1500);
+      return;
+    }
+    const f = buf.slice(0, need);
+    buf = buf.slice(need);
+    handle(f);
+  }
+}
+
+function handle(f) {
+  const calc = crc8(f.slice(0, -1));
+  const crcTxt = calc === f[f.length - 1] ? 'Prüfsumme ✓' : 'Prüfsumme ✗ (erwartet ' + h2(calc) + ')';
+  if (f[0] === 0xC0) {
+    const cmd = f[1], d = f.slice(3, -1);
+    if (cmd === 85 && d.length >= 16) return showEDC(d, f, crcTxt, 'Ereignis vom Laser');
+    if (cmd === 80 && d.length >= 33) return showSync(d, f, crcTxt);
+    return log('   Anfrage vom Laser: Befehl ' + cmd + ', ' + d.length + ' Datenbytes, ' + crcTxt);
+  }
+  const st = f[0], d = f.slice(2, -1);
+  if (st !== 0) return log('   Antwort mit Fehlerstatus ' + st + ': ' + (STATUS[st] || 'unbekannt') + ', ' + crcTxt);
+  if (!d.length) return log('   OK (Quittung), ' + crcTxt);
+  if (lastCmd === 64 && d.length === 4) {
+    const raw = (d[0] | (d[1] << 8) | (d[2] << 16) | (d[3] << 24)) >>> 0;
+    const m = raw * 50 / 1e6;
+    log('   Distanz (Direktbefehl): ' + num(m, 'm') + ' m, ' + crcTxt);
+    if (!raw) return log('   Distanz 0 bedeutet laut Protokoll: Messfehler');
+    return addMeas('Länge (Direktbefehl)', m, 'm', f);
+  }
+  if (lastCmd === 75 && d.length >= 1) return log('   Akkustand: ' + d[0] + ' %, ' + crcTxt);
+  if (lastCmd === 5) return log('   Gerätename: „' + ascii(d) + '“, ' + crcTxt);
+  if (lastCmd === 85 && d.length >= 16) return showEDC(d, f, crcTxt, 'Antwort');
+  log('   Antwort OK, ' + d.length + ' Datenbytes: ' + hex(d) + '  Text: „' + ascii(d) + '“, ' + crcTxt);
+}
+
+function floatsOf(d) { return new DataView(Uint8Array.from(d).buffer); }
+
+function showEDC(d, f, crcTxt, src) {
+  const dm = d[0] >> 2, ref = d[0] & 3, st = d[1], uid = d[2] | (d[3] << 8);
+  const dv = floatsOf(d);
+  const r = dv.getFloat32(4, true), c1 = dv.getFloat32(8, true), c2 = dv.getFloat32(12, true);
+  const [name, unit] = MODES[dm] || ['Modus ' + dm, ''];
+  const flags = [st & 8 ? 'imperial' : 'metrisch', st & 4 ? 'Akku schwach' : '', st & 2 ? 'Temperaturwarnung' : '', st & 1 ? 'Laser an' : 'Laser aus'].filter(Boolean).join(', ');
+  if (dm === 63) {
+    log('   ' + src + ': Fehlermeldung Nr. ' + dv.getUint32(4, true) + ' (' + flags + '), ' + crcTxt);
+    return showReadout('Fehler am Laser', 'Fehler', f);
+  }
+  if (dm === 59) return log('   ' + src + ': Akku ' + num(r, '%') + ' %, Temperatur ' + num(c1, '°') + ' °C, ' + crcTxt);
+  log('   ' + src + ': ' + name + ' · Ergebnis ' + num(r, unit) + ' ' + unit + ' · K1 ' + num(c1, 'm') + ' · K2 ' + num(c2, 'm') +
+      ' · Bezug ' + REF[ref] + ' · ' + flags + ' · Messung Nr. ' + uid + ', ' + crcTxt);
+  if (dm >= 1 && dm <= 23) {
+    if (r) return addMeas(name, r, unit, f);
+    if (c1) return addMeas(name + ' (Zwischenwert)', c1, 'm', f);
+  }
+  if (!r && !c1 && !c2) log('   (kein Messwert, z. B. Laser eingeschaltet oder Modus gewechselt)');
+}
+
+function showSync(d, f, crcTxt) {
+  const dv = floatsOf(d);
+  const param = dv.getUint16(0, true), mode = param & 0x1F;
+  const v = [4, 8, 12, 16].map(o => dv.getFloat32(o, true));
+  const [name, unit] = SYNC_MODES[mode] || ['Modus ' + mode, ''];
+  log('   Sync-Container: ' + name + ' · Werte ' + v.map(x => num(x, unit)).join(' / ') + ' · Akku ' + d[2] + ' % · Laser ' + (d[28] & 1 ? 'an' : 'aus') + ', ' + crcTxt);
+  if (v[0]) addMeas(name, v[0], unit, f);
+}
+
+// --- Display ---
+let nMeas = 0;
+function showReadout(type, val, f) {
+  $('rType').textContent = type;
+  $('rVal').textContent = val;
+  $('rSub').textContent = new Date().toLocaleTimeString('de-DE') + ' · Rohdaten ' + hex(f);
+  const ro = $('readout');
+  ro.classList.remove('flash'); void ro.offsetWidth; ro.classList.add('flash');
+}
+function addMeas(type, v, unit, f) {
+  const val = num(v, unit) + (unit ? ' ' + unit : '');
+  showReadout(type, val, f);
+  const tb = $('meas');
+  if (!nMeas++) tb.innerHTML = '';
+  const tr = document.createElement('tr');
+  [new Date().toLocaleTimeString('de-DE'), type, val, hex(f)].forEach((t, i) => {
+    const td = document.createElement('td');
+    td.textContent = t;
+    if (i === 2) td.className = 'v';
+    if (i === 3) td.className = 'raw';
+    tr.appendChild(td);
+  });
+  tb.prepend(tr);
+}
+
+// --- Controls ---
+$('bScan').addEventListener('click', startScan);
+$('bName').addEventListener('click', () => {
+  const p = $('nameIn').value.trim();
+  if (!p) { toast('Bitte zuerst einen Namensanfang eingeben'); return; }
+  find(false, p);
+});
+$('bFind').addEventListener('click', () => find(false));
+$('bAll').addEventListener('click', () => find(true));
+$('bRe').addEventListener('click', () => { if (dev) { log('Neu verbinden …'); connect(); } });
+$('bLast').addEventListener('click', reconnectLast);
+$('bOff').addEventListener('click', () => { if (dev && dev.gatt.connected) { manualOff = true; dev.gatt.disconnect(); } });
+$('cmds').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = CMDS[+b.dataset.i];
+  if (c.fn) return c.fn();
+  send(frame(c.cmd, c.data || []), c.label + (c.note ? ' – ' + c.note : ''));
+});
+$('bSend').addEventListener('click', () => {
+  const clean = $('hexIn').value.replace(/0x/gi, '').replace(/[^0-9a-f]/gi, '');
+  if (!clean || clean.length % 2) { toast('Bitte Bytes als Hex eingeben, z. B. C0 41 00'); return; }
+  const arr = clean.match(/../g).map(x => parseInt(x, 16));
+  if ($('crcChk').checked) arr.push(crc8(arr));
+  const idx = $('chSel').value;
+  send(new Uint8Array(arr), 'eigener Befehl', idx === '' ? null : allChars[+idx].c);
+});
+$('bCopy').addEventListener('click', async () => {
+  const txt = lines.join('\n');
+  try { await navigator.clipboard.writeText(txt); toast('Protokoll kopiert'); }
+  catch (e) {
+    logEl.focus(); logEl.select(); logEl.setSelectionRange(0, txt.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch (_) {}
+    toast(ok ? 'Protokoll kopiert' : 'Text ist markiert: bitte „Kopieren“ wählen');
+  }
+});
+if (navigator.share) {
+  $('bShare').hidden = false;
+  $('bShare').addEventListener('click', () => navigator.share({title: 'Laser-Protokoll', text: lines.join('\n')}).catch(() => {}));
+}
+$('bClear').addEventListener('click', () => { lines.length = 0; logEl.value = ''; log('Protokoll geleert'); });
+
+// --- Start-up check ---
+const warn = [];
+if (!window.isSecureContext) warn.push('Diese Seite wurde nicht über https:// geladen. Web Bluetooth funktioniert nur mit einer https-Adresse.');
+if (!navigator.bluetooth) warn.push('Dieser Browser kann kein Web Bluetooth. Auf dem iPad die Seite in der App „Bluefy“ öffnen (Safari und Chrome auf dem iPad können das nicht).');
+if (warn.length) { $('warn').innerHTML = warn.map(w => '<div>' + w + '</div>').join(''); $('warn').hidden = false; }
+log('Testseite v5 geladen');
+log('Browser: ' + navigator.userAgent);
+log('HTTPS: ' + (window.isSecureContext ? 'ja' : 'NEIN') + ' · Web Bluetooth: ' + (navigator.bluetooth ? 'verfügbar' : 'NICHT verfügbar'));
+if (navigator.bluetooth && navigator.bluetooth.getAvailability) {
+  navigator.bluetooth.getAvailability().then(a => {
+    log('Bluetooth am Tablet: ' + (a ? 'an' : 'AUS oder nicht erlaubt'));
+    if (!a) { $('warn').innerHTML += '<div>Bluetooth scheint aus oder für diese App nicht erlaubt (iPad-Einstellungen → Bluefy → Bluetooth).</div>'; $('warn').hidden = false; }
+  }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>

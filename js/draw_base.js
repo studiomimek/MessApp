@@ -1,12 +1,12 @@
-/* MessApp – Zeichnen: Leinwand, Ansicht, gemeinsame Zeichenhilfen
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – drawing: canvas, view, shared drawing helpers
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   11  Zeichnen: Grundriss, Schnitt, 3D
+   11  Drawing: plan, section, 3D
    ========================================================= */
 const cv = $('#cv'), ctx = cv.getContext('2d');
-// Eigene Ebene für den laufenden Stiftstrich: nur das neue Stück wird gezeichnet, die Zeichnung darunter bleibt stehen (flüssiges Schreiben)
+// Separate layer for the pen stroke in progress: only the new piece is drawn, the drawing below stays as it is (smooth writing)
 const ink = $('#ink'), ictx = ink ? ink.getContext('2d') : null;
 let inkOn = false;
 function inkClear() { if (!ictx) return; ictx.setTransform(1, 0, 0, 1, 0, 0); ictx.clearRect(0, 0, ink.width, ink.height); inkOn = false; }
@@ -20,17 +20,17 @@ function inkDot(p, color, width) {
   ictx.setTransform(DPR, 0, 0, DPR, 0, 0); ictx.fillStyle = color; ictx.beginPath(); ictx.arc(p[0], p[1], width / 2, 0, 7); ictx.fill(); inkOn = true; return true;
 }
 let CW = 0, CH = 0, DPR = 1, drawQueued = false;
-const V = {s: 60, ox: 200, oy: 500};            // Grundriss: Pixel je Meter, Ursprung
-const SV = {};                                   // Schnittansichten: je Schnitt {s, ox, oy}
+const V = {s: 60, ox: 200, oy: 500};            // Plan: pixels per metre, origin
+const SV = {};                                   // Section views: per section {s, ox, oy}
 const CAM = {yaw: -2.2, pitch: 0.55, dist: 14, t: [0, 0, 1.2], init: false};
-let TOOLSTATE = null;                            // laufende Werkzeug-Aktion
-let secTargets = [], secHandles = [];                             // Tipp-Ziele in der Schnittansicht
+let TOOLSTATE = null;                            // tool action in progress
+let secTargets = [], secHandles = [];                             // Tap targets in the section view
 
-// Ansicht der Leinwand: Grundriss V oder im Schnitt dessen Ansicht (x = Lage im Schnitt, y = Höhe)
+// View of the canvas: plan V, or in a section that section's view (x = position along the section, y = height)
 const curT = () => (UI.view.startsWith('sec:') && SV[UI.view.slice(4)]) || V;
 const w2s = p => { const T = curT(); return [T.ox + p[0] * T.s, T.oy - p[1] * T.s]; };
 const s2w = q => { const T = curT(); return [(q[0] - T.ox) / T.s, (T.oy - q[1]) / T.s]; };
-const sv2 = (n, v) => [n[0], -n[1]];             // Weltvektor → Bildschirmvektor
+const sv2 = (n, v) => [n[0], -n[1]];             // World vector → screen vector
 
 function resize() {
   const rc = cv.getBoundingClientRect();
@@ -42,8 +42,8 @@ function resize() {
 }
 function draw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); } }
 function drawNow() {
-  if (inkOn) inkClear();   // volle Zeichnung enthält den Strich selbst
-  if (pvOpen()) { pvDrawNow(); return; }   // [Fotos] Foto-Ansicht liegt über der Zeichenfläche
+  if (inkOn) inkClear();   // full drawing includes the stroke itself
+  if (pvOpen()) { pvDrawNow(); return; }   // [Photos] the photo view lies on top of the canvas
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, CW, CH);
   ctx.fillStyle = '#f6f5f2'; ctx.fillRect(0, 0, CW, CH);
@@ -52,16 +52,16 @@ function drawNow() {
   else if (UI.view === '3d') draw3D();
   else drawSection(UI.view.slice(4));
 }
-const visRooms = () => P.rooms.filter(r => !r.hidden);                          // 3D: alle Geschosse
-const planRooms = () => P.rooms.filter(r => !r.hidden && r.floor === UI.floor);  // Grundriss: nur das bearbeitete Geschoss
-// Notizen der aktuellen Ansicht: im Grundriss die des Geschosses, im Schnitt die des Schnitts (Koordinaten im Schnitt)
+const visRooms = () => P.rooms.filter(r => !r.hidden);                          // 3D: all storeys
+const planRooms = () => P.rooms.filter(r => !r.hidden && r.floor === UI.floor);  // Plan: only the storey being edited
+// Notes of the current view: in the plan those of the storey, in a section those of the section (section coordinates)
 const floorNotes = () => UI.view.startsWith('sec:') ? P.notes.filter(nt => nt.sec === UI.view.slice(4)) : P.notes.filter(nt => !nt.sec && (nt.floor || P.floors[0].id) === UI.floor);
 function fitPlan() {
   const pts = [];
   const rs = planRooms().length ? planRooms() : P.rooms.filter(r => r.floor === UI.floor);
   rs.forEach(r => solveRoom(r).pts.forEach(p => pts.push(p)));
   floorNotes().forEach(nt => (nt.pts || [nt.p]).forEach(p => pts.push(p)));
-  if (UI.view === 'plan') floorPhotos().forEach(ph => photoCorners(ph).forEach(p => pts.push(p)));   // [Fotos]
+  if (UI.view === 'plan') floorPhotos().forEach(ph => photoCorners(ph).forEach(p => pts.push(p)));   // [Photos]
   if (!pts.length && UI.overlay) P.rooms.filter(r => r.floor === UI.overlay).forEach(r => solveRoom(r).pts.forEach(p => pts.push(p)));
   if (!pts.length) { V.s = 60; V.ox = CW * 0.3; V.oy = CH * 0.7; return; }
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);

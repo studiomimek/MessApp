@@ -1,14 +1,14 @@
-/* MessApp – Messfelder (einheitlicher Zugriff) und Zuordnung von Messwerten
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – measurement fields (uniform access) and assignment of measured values
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   8  Messfelder: einheitlicher Zugriff für Eingabe, Laser und Ablage
+   8  Measurement fields: uniform access for input, laser and inbox
    ========================================================= */
-// Pfade: w:<raum>:<i> | h:<raum> | fz:<raum> | d:<raum>:<id> | o:<raum>:<id>:<w|h|sill|d> | s:<raum>:<id>:<feld> | c:<raum>:<i> | e:<raum>:<einbau>:<x|d|l|t|h|z0|z1>
+// Paths: w:<room>:<i> | h:<room> | fz:<room> | d:<room>:<id> | o:<room>:<id>:<w|h|sill|d> | s:<room>:<id>:<field> | c:<room>:<i> | e:<room>:<built-in>:<x|d|l|t|h|z0|z1>
 function field(path) {
   if (!path) return null;
-  if (path.startsWith('p:')) return photoField(path);   // [Fotos] Maße auf Fotos
+  if (path.startsWith('p:')) return photoField(path);   // [Photos] dimensions on photos
   const [kind, rid, a, b] = path.split(':');
   const r = roomById(rid); if (!r) return null;
   if (kind === 'w') {
@@ -29,7 +29,7 @@ function field(path) {
   }
   if (kind === 'o') {
     const o0 = r.openings.find(x => x.id === a); if (!o0) return null;
-    const o = b === 'd' ? o0 : (linkedOf(r, o0) || o0);   // gemeinsame Tür: Maße gehören dem Nachbarraum
+    const o = b === 'd' ? o0 : (linkedOf(r, o0) || o0);   // shared door: dimensions belong to the neighbouring room
     const nm = TYPES[o0.type] + ' ' + (r.openings.filter(x => x.type === o0.type).indexOf(o0) + 1);
     if (b === 'w') return {kind: 'len', label: nm + ': Breite', short: 'Breite', get: () => o.w, set: m => { o.w = m; }, est: () => EST[o.type][0]};
     if (b === 'h' && o.type === 'roofwin') return {kind: 'len', label: nm + ': Länge in der Schräge', short: 'Länge in der Schräge', get: () => o.h, set: m => { o.h = m; }, est: () => EST.roofwin[1]};
@@ -56,11 +56,11 @@ function field(path) {
     return null;
   }
   if (kind === 'fz') return {kind: 'len', label: 'Fußboden ' + (r.fzDn ? 'tiefer' : 'höher') + ' als ' + (floorOf(r).name || 'Geschoss'), short: 'Höhenunterschied', get: () => r.fz, set: m => { r.fz = m; }};
-  if (kind === 'k') {   // Andocken: Wandstärke zwischen den Räumen
+  if (kind === 'k') {   // Docking: wall thickness between the rooms
     if (!r.dock) return null;
     return {kind: 'len', label: 'Wandstärke zu ' + ((roomById(r.dock.to) || {}).name || 'Nachbarraum'), short: 'Wandstärke', get: () => r.dock.t, set: m => { r.dock.t = m; }, est: () => dockT(r)};
   }
-  if (kind === 's') {   // Schnitt: nur noch die Lage
+  if (kind === 's') {   // Section: only the position is left
     const s = r.sections.find(x => x.id === a); if (!s) return null;
     if (b === 'd') {
       const ref = s.pos.ref || s.prefRef || (s.pos.t > 0.5 ? 'b' : 'a');
@@ -69,17 +69,17 @@ function field(path) {
     }
     return null;
   }
-  if (kind === 'rf') {   // Dach an Wand a: hk | a | K<id>_z | K<id>_a
+  if (kind === 'rf') {   // Roof at wall a: hk | a | K<id>_z | K<id>_a
     const i = +a; if (!(i < r.walls.length)) return null;
     const rf = () => ensureRoof(r, i), wn = 'Wand ' + wallName(r, i);
     if (b === 'hk') return {kind: 'len', label: wn + ': Kniestock', short: 'Kniestock', get: () => r.walls[i].roof && r.walls[i].roof.hk, set: m => { const x = rf(); x.hk = m; if (m) x.on = true; }, est: () => r.walls[i].roof && r.walls[i].roof.hkE != null ? r.walls[i].roof.hkE : EST.hk};
     if (b === 'a') return {kind: 'ang', label: wn + ': Neigung', short: 'Neigung', get: () => r.walls[i].roof && r.walls[i].roof.a, set: m => { const x = rf(); x.a = m; if (m) x.on = true; }, est: () => r.walls[i].roof && r.walls[i].roof.aE != null ? r.walls[i].roof.aE : EST.slope};
     return kinkField(r.walls[i].roof && r.walls[i].roof.kinks, b, wn + ': ');
   }
-  if (kind === 'e') {   // Einbau a: x | d | l | t | h | z0 | z1 (parts.js)
+  if (kind === 'e') {   // Built-in a: x | d | l | t | h | z0 | z1 (parts.js)
     const pt = (r.parts || []).find(x => x.id === a); return pt ? partField(r, pt, b) : null;
   }
-  if (kind === 'b') {   // Pfette a: x | b | z; Balken quer (kehl.js): x | b | z | hb
+  if (kind === 'b') {   // Purlin a: x | b | z; cross beam (kehl.js): x | b | z | hb
     const bm = (r.beams || []).find(x => x.id === a); if (!bm) return null;
     if (isCross(bm)) {
       const rl = refLetter(r, bm.wall, bm.ref || 'a'), lb = {z: ['Unterkante über Boden', 'Unterkante'], x: ['Abstand längs Wand ' + wallName(r, bm.wall) + ' ab Ecke ' + rl, 'Abstand ab Ecke ' + rl], b: ['Breite', 'Breite'], hb: ['Höhe des Balkens', 'Höhe']}[b]; if (!lb) return null;
@@ -92,7 +92,7 @@ function field(path) {
   }
   return null;
 }
-// Knick einer Schräge oder eines Gaubendachs: K<id>_z (Höhe) | K<id>_a (Neigung darüber)
+// Kink of a slope or dormer roof: K<id>_z (height) | K<id>_a (pitch above)
 function kinkField(kinks, b, pre) {
   if (!kinks || !b || b[0] !== 'K') return null;
   const [kid, kk] = b.slice(1).split('_'), k = kinks.find(x => x.id === kid); if (!k) return null;
@@ -105,9 +105,9 @@ function kinkField(kinks, b, pre) {
 const refLetter = (r, wall, ref) => letter(ref === 'a' ? wall : (wall + 1) % r.sketch.length);
 function nearRef(r, o) { const sp = openingSpan(r, o); return (sp.s0 + sp.w / 2) < sp.g.L / 2 ? 'a' : 'b'; }
 
-// Reihenfolge für „Messen und weiter“
+// Order for "measure and next"
 function nextField(path) {
-  if (path.startsWith('p:')) return photoNextField(path);   // [Fotos]
+  if (path.startsWith('p:')) return photoNextField(path);   // [Photos]
   const [kind, rid, a] = path.split(':');
   const r = roomById(rid); if (!r) return null;
   if (kind === 'w') {
@@ -148,7 +148,7 @@ function setActive(path) {
 }
 
 /* =========================================================
-   9  Messwerte zuordnen
+   9  Assigning measured values
    ========================================================= */
 function assignValue(v, src, info) {
   const f = UI.active && field(UI.active);

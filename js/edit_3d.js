@@ -1,28 +1,28 @@
-/* MessApp – Bearbeiten in 3D (ab 0.10)
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
+/* MessApp – editing in 3D (since 0.10)
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
 
-   In der 3D-Ansicht ein Bauteil antippen: Es wird gewählt und hervorgehoben, rechts erscheint seine Karte
-   (dieselbe wie im Grundriss) zum Messen und Eintippen. Dazu Knöpfe für den Sprung in den Grundriss,
-   in einen Schnitt durch das Bauteil oder zum Anlegen eines solchen Schnitts. Kein freies Ziehen in 3D.
+   Tap an element in the 3D view: it is selected and highlighted, and its card appears on the right
+   (the same as in the plan) for measuring and typing. Plus buttons to jump to the plan,
+   to a section through the element, or to create such a section. No free dragging in 3D.
 
-   Beim Zeichnen (draw_3d.js) merkt sich jede Fläche ihren Besitzer (own3). Ein Tipp schickt einen Strahl
-   von der Kamera durch den Finger, sucht alle getroffenen Flächen und sortiert sie:
-     Klasse 1: Bauteile im Raum (Fenster, Türen, Dachfenster, Einbauten, Objekte, Balken),
-     Klasse 2: Dach- und Deckenflächen, Boden, Wände, deren Innenseite zur Kamera zeigt, Schnitte,
-     Klasse 3: Wände, die man von außen sieht (sie sind fast durchsichtig).
-   Innerhalb einer Klasse gewinnt die nächste Fläche. Nochmal an dieselbe Stelle tippen wählt die nächste. */
+   While drawing (draw_3d.js) every face remembers its owner (own3). A tap casts a ray
+   from the camera through the finger, collects all faces hit and sorts them:
+     class 1: elements in the room (windows, doors, roof windows, built-ins, objects, beams),
+     class 2: roof and ceiling faces, floor, walls whose inner side faces the camera, sections,
+     class 3: walls seen from outside (they are almost transparent).
+   Within a class the nearest face wins. Tapping the same spot again selects the next one. */
 'use strict';
 
-let PICK3 = [];       // Flächen der letzten 3D-Zeichnung: {room, own, cls, key, W (Welt), S (Bild)}
-let OWN3 = null;      // Besitzer der gerade gezeichneten Flächen
-let TAP3 = null;      // letzter Tipp in 3D (Bildpunkt) für „nochmal tippen = dahinter“
-let TIP3 = false;     // Hinweis „nochmal tippen“ schon gezeigt
+let PICK3 = [];       // Faces of the last 3D drawing: {room, own, cls, key, W (world), S (screen)}
+let OWN3 = null;      // Owner of the faces currently being drawn
+let TAP3 = null;      // last tap in 3D (screen point) for "tap again = behind"
+let TIP3 = false;     // hint "tap again" already shown
 
 function key3(room, own) { return room + '|' + own.kind + ':' + (own.id != null ? own.id : own.i != null ? own.i : ''); }
 function own3(r, own, cls) { OWN3 = r && own ? {room: r.id, own, cls: cls || 1} : null; }
 function rec3(W, S) { if (OWN3) PICK3.push({room: OWN3.room, own: OWN3.own, cls: OWN3.cls, key: key3(OWN3.room, OWN3.own), W, S}); }
 
-// Gewähltes Bauteil (aus UI.sel) als 3D-Besitzer
+// Selected element (from UI.sel) as 3D owner
 function sel3Own() {
   const s = UI.sel; if (!s || !UI.room) return null;
   if (s.kind === 'wall') return s.roof ? {kind: 'roof', i: s.i} : {kind: 'wall', i: s.i};
@@ -32,7 +32,7 @@ function sel3Own() {
 }
 function sel3Key() { const o = sel3Own(); return o ? key3(UI.room, o) : null; }
 
-// Auswahl in der Zeichnung hervorheben (nach allen Räumen gezeichnet)
+// Highlight the selection in the drawing (drawn after all rooms)
 function drawSel3D() {
   const k = sel3Key(); if (!k) return;
   ctx.save();
@@ -44,7 +44,7 @@ function drawSel3D() {
   ctx.restore();
 }
 
-/* ---------- Strahl und Treffer ---------- */
+/* ---------- Ray and hits ---------- */
 function ray3(p) {
   const B = camBasis(), foc = Math.min(CW, CH) * 1.1, a = (p[0] - CW / 2) / foc, b = (CH / 2 - p[1]) / foc;
   return {eye: B.eye, dir: [0, 1, 2].map(j => B.f[j] + B.rgt[j] * a + B.up[j] * b)};
@@ -57,13 +57,13 @@ function newell3(W) {
   }
   return n;
 }
-// Abstand Bildpunkt – Rand eines Polygons (für dünne oder schräg gesehene Flächen)
+// Distance screen point – edge of a polygon (for thin faces or faces seen at a grazing angle)
 function edgeDist2(p, S) {
   let d = Infinity;
   for (let i = 0; i < S.length; i++) d = Math.min(d, segDist(p, S[i], S[(i + 1) % S.length]).d);
   return d;
 }
-// alle getroffenen Bauteile, sortiert (je Bauteil die beste Fläche)
+// all elements hit, sorted (best face per element)
 function hits3(p) {
   const R = ray3(p), best = new Map();
   PICK3.forEach(e => {
@@ -72,7 +72,7 @@ function hits3(p) {
     const n = newell3(e.W), nl = Math.hypot(n[0], n[1], n[2]), dn = dot3(n, R.dir);
     let t;
     if (nl > 1e-9 && Math.abs(dn) > 0.02 * nl) t = dot3(n, [0, 1, 2].map(j => e.W[0][j] - R.eye[j])) / dn;
-    else t = e.S.reduce((s, q) => s + q[2], 0) / e.S.length;   // von der Kante gesehen: mittlere Tiefe
+    else t = e.S.reduce((s, q) => s + q[2], 0) / e.S.length;   // seen edge-on: mean depth
     if (!(t > 0)) return;
     const pt = [0, 1, 2].map(j => R.eye[j] + R.dir[j] * t), sc = e.cls * 1e4 + t;
     const o = best.get(e.key); if (!o || o.sc > sc) best.set(e.key, {e, sc, pt});
@@ -80,7 +80,7 @@ function hits3(p) {
   return [...best.values()].sort((a, b) => a.sc - b.sc);
 }
 
-/* ---------- Tippen in 3D ---------- */
+/* ---------- Tapping in 3D ---------- */
 function tap3D(p) {
   const list = hits3(p);
   if (!list.length) { TAP3 = null; if (UI.sel) { UI.sel = null; UI.active = null; renderAll(); } return; }
@@ -94,7 +94,7 @@ function pick3(e, pt) {
   const r = roomById(e.room); if (!r) return;
   if (r.floor !== UI.floor) { UI.floor = r.floor; if (UI.overlay === r.floor) UI.overlay = null; P.ui = {floor: UI.floor, overlay: UI.overlay}; scheduleSave(); }
   const o = e.own;
-  if (!UI.panelOpen) { UI.panelOpen = true; setTimeout(resize, 0); }   // Karte muss sichtbar sein
+  if (!UI.panelOpen) { UI.panelOpen = true; setTimeout(resize, 0); }   // card must be visible
   UI.room = r.id; UI.note = null; UI.msel = []; UI.photo = null; UI.hit3 = pt ? {key: e.key, pt} : null;
   if (o.kind === 'room' || o.kind === 'top') {
     UI.sel = o.kind === 'top' ? {kind: 'room', top: true} : {kind: 'room'};
@@ -109,7 +109,7 @@ function pick3(e, pt) {
   selectItem(r, o.kind === 'wall' ? {kind: 'wall', i: o.i} : {kind: o.kind, id: o.id});
 }
 
-/* ---------- Name und Lage des gewählten Bauteils ---------- */
+/* ---------- Name and position of the selected element ---------- */
 function sel3Name(r, s) {
   if (s.kind === 'wall') return (s.roof ? 'Dach an Wand ' : 'Wand ') + wallName(r, s.i);
   if (s.kind === 'room') return s.top ? 'Decke' : 'Raum';
@@ -121,7 +121,7 @@ function sel3Name(r, s) {
   if (s.kind === 'diag') return 'Diagonale';
   return '';
 }
-// Grundriss-Umriss des Bauteils (aus den gezeichneten Flächen)
+// Plan outline of the element (from the drawn faces)
 function sel3Foot() {
   const k = sel3Key(); if (!k) return [];
   return PICK3.filter(e => e.key === k).map(e => e.W.map(q => [q[0], q[1]]));
@@ -139,13 +139,13 @@ function segHitsPoly(A, B, P2, tol) {
   for (let k = 0; k < P2.length; k++) if (segSegDist(A, B, P2[k], P2[(k + 1) % P2.length]) < tol) return true;
   return false;
 }
-// Schnitte des Raums, die das Bauteil treffen (Raum und Decke: alle)
+// Sections of the room that hit the element (room and ceiling: all)
 function sel3Sections(r, s) {
   if (s.kind === 'room' || s.kind === 'section') return s.kind === 'room' ? r.sections.slice() : [];
   const foot = sel3Foot();
   return r.sections.filter(sc => { const ln = sectionLine(r, sc); return ln && foot.some(P2 => segHitsPoly(ln.S, ln.E, P2, 0.03)); });
 }
-// Wand und Stelle für einen neuen Schnitt durch das Bauteil
+// Wall and position for a new section through the element
 function sel3NewSec(r, s) {
   const onWall = (w, pt) => { const g = wallGeom(r, w); return {wall: w, t: clamp(dot(sub(pt, g.a), g.d) / g.L, 0.05, 0.95)}; };
   const foot = sel3Foot().flat(), c = foot.length ? mul(foot.reduce((a, q) => add(a, q), [0, 0]), 1 / foot.length) : null;
@@ -153,7 +153,7 @@ function sel3NewSec(r, s) {
   if (s.kind === 'wall') return hp ? onWall(s.i, hp) : {wall: s.i, t: 0.5};
   if (s.kind === 'opening') {
     const o = r.openings.find(x => x.id === s.id); if (!o) return null;
-    const sp = openingSpan(r, o);   // Schnitt senkrecht zur Wand durch die Mitte der Öffnung
+    const sp = openingSpan(r, o);   // Section perpendicular to the wall through the middle of the opening
     return {wall: o.wall, t: clamp((sp.s0 + sp.w / 2) / sp.g.L, 0.02, 0.98)};
   }
   if (s.kind === 'part') { const pt = (r.parts || []).find(x => x.id === s.id); return pt && c ? onWall(pt.wall, c) : null; }
@@ -161,7 +161,7 @@ function sel3NewSec(r, s) {
   return null;
 }
 
-/* ---------- Seitenleiste in 3D ---------- */
+/* ---------- Side panel in 3D ---------- */
 function panel3DSel() {
   const r = roomById(UI.room), s = UI.sel; if (!r || !s) return '';
   let card;
@@ -179,7 +179,7 @@ function panel3DSel() {
   h += '<div class="note">Werte hier messen oder eintippen. Verschieben und Zeichnen im Grundriss oder Schnitt.</div></div>';
   return h + card;
 }
-// Was im Schnitt gewählt sein soll
+// What should be selected in the section
 function sel3Ssel(r, s) {
   if (s.kind === 'wall') return s.roof || wallRoof(r, s.i) ? {kind: 'roof', wall: s.i} : null;
   if (s.kind === 'room') return s.top ? {kind: 'top'} : null;
@@ -197,7 +197,7 @@ function act3(arg) {
     CAM.dist = clamp(Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 2.6 + 1.2, 1.5, 200);
     draw(); return;
   }
-  CAM.keep = true;   // zurück in 3D: gleiche Ansicht
+  CAM.keep = true;   // back in 3D: same view
   if (arg === 'plan') {
     const foot = sel3Foot().flat();
     setView('plan');

@@ -1,9 +1,9 @@
-/* MessApp – Geometrie: Vektoren, Polygone, Versatz, Schnittpunkte
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – geometry: vectors, polygons, offsets, intersections
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   2  Geometrie
+   2  Geometry
    ========================================================= */
 function polyArea(P) { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; }
 function polyPerim(P) { let s = 0; for (let i = 0; i < P.length; i++) s += dist(P[i], P[(i + 1) % P.length]); return s; }
@@ -21,7 +21,7 @@ function pointInPoly(p, P) {
   }
   return inside;
 }
-// Punkt sicher im Inneren (Schwerpunkt, wenn er gut innen liegt; sonst der Punkt mit größtem Abstand zum Rand, Rastersuche)
+// Point safely inside (centroid if it lies well inside; otherwise the point farthest from the edge, grid search)
 function innerPoint(P) {
   const edgeD = q => Math.min(...P.map((a, i) => segDist(q, a, P[(i + 1) % P.length]).d));
   const c = polyCentroid(P);
@@ -41,16 +41,16 @@ function segDist(p, a, b) {
   const t = l2 ? clamp(dot(sub(p, a), d) / l2, 0, 1) : 0;
   return {d: dist(p, add(a, mul(d, t))), t};
 }
-// Schnittpunkt zweier Geraden p1 + s*d1 und p2 + u*d2
+// Intersection of two lines p1 + s*d1 and p2 + u*d2
 function lineX(p1, d1, p2, d2) {
   const c = cross(d1, d2);
   if (Math.abs(c) < 1e-12) return null;
   const s = cross(sub(p2, p1), d2) / c;
   return add(p1, mul(d1, s));
 }
-// Außennormale einer Wand bei Umlauf gegen den Uhrzeigersinn (Raum liegt links)
+// Outward normal of a wall for a counter-clockwise loop (room lies on the left)
 const outN = d => [d[1], -d[0]];
-// Polygon mit je Wand eigenem Versatz nach außen
+// Polygon with its own outward offset per wall
 function offsetPoly(P, offs) {
   const n = P.length, L = [];
   for (let i = 0; i < n; i++) {
@@ -65,7 +65,7 @@ function offsetPoly(P, offs) {
   }
   return Q;
 }
-// Außenkante des Wandbands: wie offsetPoly, aber an spitzen Außenecken abgeschrägt statt einer langen Spitze
+// Outer edge of the wall band: like offsetPoly, but bevelled at acute outer corners instead of a long spike
 function bandPoly(P, offs, limit) {
   const n = P.length, L = [], lim = limit || 2.2;
   for (let i = 0; i < n; i++) {
@@ -90,7 +90,7 @@ function rdp(pts, eps) {
   if (md > eps) return rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps));
   return [a, b];
 }
-// Freihand-Umriss oder Eckenfolge → begradigtes Polygon (Wände auf 45°-Raster), gegen den Uhrzeigersinn
+// Freehand outline or corner sequence → straightened polygon (walls on a 45° grid), counter-clockwise
 function straighten(raw, eps, minSeg) {
   let P = eps > 0 ? rdp(raw, eps) : raw.slice();
   if (P.length > 3 && dist(P[0], P[P.length - 1]) < Math.max(minSeg * 1.5, eps * 3)) P.pop();
@@ -107,17 +107,17 @@ function straighten(raw, eps, minSeg) {
     let changed = false;
     for (let i = 0; i < segs.length && segs.length >= 3; i++) {
       const s = segs[i], t = segs[(i + 1) % segs.length];
-      if (sameDir(s, t)) {   // gleiche Richtung zusammenfassen
+      if (sameDir(s, t)) {   // merge equal directions
         const L = s.len + t.len;
         segs[i] = {an: s.an, len: L, mid: add(mul(s.mid, s.len / L), mul(t.mid, t.len / L))};
         segs.splice((i + 1) % segs.length, 1); changed = true; break;
       }
-      if (oppDir(s, t)) {    // Spitze: kürzere entfernen
+      if (oppDir(s, t)) {    // Spike: remove the shorter one
         segs.splice(s.len < t.len ? i : (i + 1) % segs.length, 1); changed = true; break;
       }
     }
     if (changed) continue;
-    // sehr kurze Stücke (z. B. gerundete Ecken) entfernen, wenn die Nachbarn nicht parallel sind
+    // remove very short pieces (e.g. rounded corners) if the neighbours are not parallel
     let k = -1, kl = Infinity;
     segs.forEach((s, i) => { if (s.len < minSeg && s.len < kl) { kl = s.len; k = i; } });
     if (k >= 0 && segs.length > 3) {
@@ -136,11 +136,11 @@ function straighten(raw, eps, minSeg) {
   }
   if (polyArea(V) < 0) V.reverse();
   if (Math.abs(polyArea(V)) < 0.2) return null;
-  // aufeinanderfallende Ecken entfernen
+  // remove coinciding corners
   for (let i = V.length - 1; i >= 0 && V.length > 3; i--) if (dist(V[i], V[(i + 1) % V.length]) < 1e-4) V.splice(i, 1);
   return V.map(p => [Math.round(p[0] * 1000) / 1000, Math.round(p[1] * 1000) / 1000]);
 }
-// Polygon in Dreiecke zerlegen (Ohrenschneiden); liefert Indexdreiecke, Polygon darf konkav sein
+// Split a polygon into triangles (ear clipping); returns index triangles, the polygon may be concave
 function triangulate(poly) {
   const n = poly.length; if (n < 3) return [];
   let A = 0; for (let i = 0; i < n; i++) { const a = poly[i], b = poly[(i + 1) % n]; A += a[0] * b[1] - b[0] * a[1]; }
@@ -159,7 +159,7 @@ function triangulate(poly) {
       if (!ok) continue;
       out.push([i0, i1, i2]); idx.splice(k, 1); cut = true; break;
     }
-    if (!cut) { for (let k = 1; k < idx.length - 1; k++) out.push([idx[0], idx[k], idx[k + 1]]); return out; }   // Notlösung: Fächer
+    if (!cut) { for (let k = 1; k < idx.length - 1; k++) out.push([idx[0], idx[k], idx[k + 1]]); return out; }   // Fallback: fan
   }
   if (idx.length === 3) out.push([idx[0], idx[1], idx[2]]);
   return out;

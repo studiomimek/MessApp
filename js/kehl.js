@@ -1,13 +1,13 @@
-/* MessApp – Balken quer zur Wand: Kehlbalken offen im Raum (ab 0.8)
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
+/* MessApp – beams across the wall: collar beams exposed in the room (since 0.8)
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
 
-   Ein Balken mit dir 'x' (r.beams) läuft quer zu seiner Bezugswand (meist die Traufwand) durch den Raum,
-   wie ein Kehlbalken von Sparren zu Sparren. Werte (Messwert oder Schätzwert …E):
-     x  Abstand längs der Wand ab Ecke ref ('a' | 'b') bis zur nahen Seite des Balkens
-     b  Breite, hb Höhe des Balkens, z Unterkante über Boden
-   Sichtbar ist der Balken, wo die Decke höher als seine Unterkante ist (dort endet er in der Schräge).
-   Wirkung: vom Raumvolumen abgezogen; Fläche und Wohnfläche bleiben (wie bei Pfetten).
-   Pfetten (parallel zur Wand) stehen weiter in section.js / roof.js (Streifen bis zur Dachfläche). */
+   A beam with dir 'x' (r.beams) runs across the room perpendicular to its reference wall (usually the eaves wall),
+   like a collar beam from rafter to rafter. Values (measured value or estimate …E):
+     x  distance along the wall from corner ref ('a' | 'b') to the near side of the beam
+     b  width, hb height of the beam, z underside above the floor
+   The beam is visible where the ceiling is higher than its underside (there it ends in the slope).
+   Effect: subtracted from the room volume; area and living area stay (as with purlins).
+   Purlins (parallel to the wall) remain in section.js / roof.js (strip up to the roof plane). */
 'use strict';
 
 const isCross = bm => !!bm && bm.dir === 'x';
@@ -17,7 +17,7 @@ function kehlVals(bm) {
   return {x: Math.max(0, or3(bm.x, bm.xE, 1)), b: clamp(or3(bm.b, bm.bE, EST.kehlB), 0.02, 2), z: or3(bm.z, bm.zE, 2.2), hb: clamp(or3(bm.hb, bm.hbE, EST.kehlH), 0.02, 2),
     est: {x: mv(bm.x) == null, b: mv(bm.b) == null, z: mv(bm.z) == null, hb: mv(bm.hb) == null}};
 }
-// Lage im Grundriss: s0..s1 längs der Wand, sichtbare Stücke runs [{d0, d1, F}] über den Abstand d von der Wand, Volumen
+// Position in the plan: s0..s1 along the wall, visible pieces runs [{d0, d1, F}] over the distance d from the wall, volume
 function kehlGeom(r, bm, rf) {
   const kv = kehlVals(bm), fr = wallFrame(r, bm.wall), g = fr.g, inw = fr.inw;
   const s0 = bm.ref === 'b' ? g.L - kv.x - kv.b : kv.x, s1 = s0 + kv.b, A = g.at((s0 + s1) / 2);
@@ -39,7 +39,7 @@ function kehlGeom(r, bm, rf) {
   return {bm, kv, g, inw, fr, s0, s1, runs, vol, z: kv.z, est: kv.est};
 }
 const kehlOf = (r, bm) => (roomRoof(r).kehl || []).find(k => k.bm === bm) || null;
-// Werkzeug „Balken“: Kehlbalken quer zur nächsten Wand mit Schräge (sonst zur nächsten Wand) durch den angetippten Punkt
+// Tool "beam": collar beam across the nearest wall with a slope (otherwise the nearest wall) through the tapped point
 function addKehlAt(r, w) {
   const pts = solveRoom(r).pts, n = pts.length; let best = null;
   pts.forEach((a, i) => { const sd = segDist(w, a, pts[(i + 1) % n]), sc = sd.d + (wallRoof(r, i) ? 0 : 1000); if (!best || sc < best.sc) best = {i, sc}; });
@@ -62,7 +62,7 @@ function addKehl(r, wall, ref, x, z) {
   toast(beamName(r, bm) + ' quer zu Wand ' + wallName(r, wall) + ': Unterkante, Abstand längs der Wand, Breite und Höhe messen.');
   return bm;
 }
-// Richtung umschalten: parallel (Pfette) ↔ quer (Kehlbalken); Lage als Schätzwert neu
+// Toggle direction: parallel (purlin) ↔ across (collar beam); position re-estimated
 function setBeamDir(r, bm, cross) {
   if (isCross(bm) === cross) return;
   if (cross) {
@@ -74,7 +74,7 @@ function setBeamDir(r, bm, cross) {
   }
 }
 
-/* ---------- Grundriss ---------- */
+/* ---------- Plan ---------- */
 function drawKehlPlan(r) {
   const rf = roomRoof(r); if (!(rf.kehl || []).length) return;
   ctx.save();
@@ -97,7 +97,7 @@ function drawKehlPlan(r) {
         const zt = (kg.est.z ? '≈' : bm.z && bm.z.src === 'lock' ? '🔒' : '') + fmt(kg.z, 2);
         label(beamName(r, bm) + ' UK ' + zt, m[0] + n[0] * wpx, m[1] + n[1] * wpx, {size: 10, weight: 600, color: col, bg: 'rgba(255,253,249,.92)', rot: readableRot(B[0] - A[0], B[1] - A[1])});
       }
-      // Abstand längs der Wand ab Ecke: fest immer, geschätzt nur gewählt
+      // Distance along the wall from the corner: fixed always, estimated only when selected
       if (sel || act || mv(bm.x) != null) {
         const g = kg.g, sc = bm.ref === 'b' ? g.L : 0, se = bm.ref === 'b' ? kg.s1 : kg.s0, off = best.d0 + Math.min(0.35, (best.d1 - best.d0) / 3);
         if (Math.abs(se - sc) > 0.005) partDim(add(g.at(sc), mul(kg.inw, off)), add(g.at(se), mul(kg.inw, off)), mv(bm.x) != null ? (bm.x && bm.x.src === 'lock' ? '🔒' : '') + fmtM(mv(bm.x)) : '≈' + fmt(kg.kv.x, 2), '#1c6fd1', mv(bm.x) != null);
@@ -118,26 +118,26 @@ function kehlHit(r, p) {
   return null;
 }
 
-/* ---------- Schnitt ---------- */
-// Lage der Balken im Schnitt: längs geschnitten ('cut'), dahinter sichtbar ('view') oder quer geschnitten ('cross'); Flächen [t, z]
+/* ---------- Section ---------- */
+// Position of the beams in the section: cut lengthwise ('cut'), visible behind ('view') or cut across ('cross'); areas [t, z]
 function kehlSection(r, pr) {
   const out = [], {ln, W} = pr, rf = pr.rf;
   (rf.kehl || []).forEach(kg => {
     if (!kg.runs.length) return;
     const wa = wallAlong(r, kg.bm.wall, ln), gd = kg.g.d, su = dot(ln.u, gd), sS = dot(sub(ln.S, kg.g.a), gd);
     const top = t => Math.min(kg.z + kg.kv.hb, segsEval(pr.prof0, t));
-    const area = (ta, tb) => {   // Fläche zwischen Unterkante und min(Oberkante, Decke)
+    const area = (ta, tb) => {   // Area between underside and min(top, ceiling)
       ta = clamp(ta, 0, W); tb = clamp(tb, 0, W); if (tb - ta < 1e-4) return null;
       const N = 24, up = [];
       for (let k = 0; k <= N; k++) { const t = ta + (tb - ta) * k / N; up.push([t, Math.max(kg.z, top(t))]); }
       const pg = up.concat([[tb, kg.z], [ta, kg.z]]);
       return Math.abs(polyArea(pg)) > 1e-6 ? pg : null;
     };
-    if (Math.abs(wa.k) > 0.85) {   // Schnitt läuft längs des Balkens
+    if (Math.abs(wa.k) > 0.85) {   // Section runs along the beam
       const sm = sS + su * (W / 2), cut = sm >= kg.s0 - 0.02 && sm <= kg.s1 + 0.02;
       const polys = kg.runs.map(rn => { const t1 = (rn.d0 - wa.dS) / wa.k, t2 = (rn.d1 - wa.dS) / wa.k; return area(Math.min(t1, t2), Math.max(t1, t2)); }).filter(Boolean);
       if (polys.length) { const ts = polys[0].map(q => q[0]); out.push({kg, kind: cut ? 'cut' : 'view', polys, tc: (Math.min(...ts) + Math.max(...ts)) / 2}); }
-    } else if (Math.abs(su) > 0.5) {   // Schnitt kreuzt den Balken
+    } else if (Math.abs(su) > 0.5) {   // Section crosses the beam
       const tm = ((kg.s0 + kg.s1) / 2 - sS) / su, dm = wa.dS + wa.k * tm, hw = kg.kv.b / Math.abs(su) / 2;
       if (tm < 0 || tm > W || !kg.runs.some(rn => dm >= rn.d0 - 1e-6 && dm <= rn.d1 + 1e-6)) return;
       const z1 = top(tm); if (!(z1 > kg.z + 1e-4)) return;
@@ -160,7 +160,7 @@ function drawKehlSection(r, pr, D) {
         const xs = q.map(v => v[0]), ys = q.map(v => v[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
         ctx.beginPath();
         if (it.kind === 'cross') { ctx.moveTo(x0, y1); ctx.lineTo(x1, y0); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); }
-        else for (let k = x0 - (y1 - y0); k < x1; k += 7) { ctx.moveTo(k, y1); ctx.lineTo(k + (y1 - y0), y0); }   // längs geschnitten: Holzschraffur
+        else for (let k = x0 - (y1 - y0); k < x1; k += 7) { ctx.moveTo(k, y1); ctx.lineTo(k + (y1 - y0), y0); }   // cut lengthwise: timber hatching
         ctx.strokeStyle = '#b08968'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore();
         ctx.beginPath(); poly(q); ctx.strokeStyle = sl ? SEL_COL : '#8d6e63'; ctx.lineWidth = sl ? 2.5 : 1.5; ctx.stroke();
       }
@@ -174,13 +174,13 @@ function drawKehlSection(r, pr, D) {
     if (it.kind === 'view' && !sl) { const q = it.polys[0], m = [(q[0][0] + q[q.length - 1][0]) / 2, it.kg.z]; label(beamName(r, bm) + ' (dahinter)', X(m[0]), Z(m[1]) + 11, {size: 10, color: '#8d6e63', bg: 'rgba(255,253,249,.85)'}); }
   });
 }
-// Kreis zum Ziehen (Unterkante), wenn gewählt und nicht gemessen
+// Drag circle (underside) when selected and not measured
 function kehlHandles(r, pr, X, Z, bm) {
   if (mv(bm.z) != null) return [];
   const it = kehlSection(r, pr).find(q => q.kg.bm === bm); if (!it) return [];
   return [{kind: 'bk', x: X(it.tc), y: Z(it.kg.z), t: it.tc, z: it.kg.z, own: {kind: 'beam', id: bm.id}, bm}];
 }
-// Im Schnitt anlegen: Kehlbalken längs des Schnitts, an seiner Stelle, Unterkante = Tipp
+// Create in the section: collar beam along the section, at its position, underside = tap
 function secAddKehl(r, s, pr, z) {
   const g = wallGeom(r, s.wall), b = EST.kehlB, ref = pr.ln.pos < g.L / 2 ? 'a' : 'b';
   const x = Math.max(0, Math.round((ref === 'a' ? pr.ln.pos - b / 2 : g.L - pr.ln.pos - b / 2) * 1000) / 1000);
@@ -188,16 +188,16 @@ function secAddKehl(r, s, pr, z) {
   return addKehl(r, s.wall, ref, x, sn(clamp(z, 0.3, pr.maxZ)));
 }
 
-/* ---------- 3D, Export ---------- */
+/* ---------- 3D, export ---------- */
 function drawKehl3D(r, line3) {
   (roomRoof(r).kehl || []).forEach(kg => kg.runs.forEach(rn => {
     const z0 = kg.z, z1 = kg.z + kg.kv.hb, F = rn.F;
-    own3(r, {kind: 'beam', id: kg.bm.id}, 1);   // antippbar in 3D (edit_3d.js)
+    own3(r, {kind: 'beam', id: kg.bm.id}, 1);   // tappable in 3D (edit_3d.js)
     for (let k = 0; k < 4; k++) { const a = F[k], b = F[(k + 1) % 4]; if (line3([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], true)) { ctx.fillStyle = 'rgba(141,110,99,.25)'; ctx.fill(); ctx.strokeStyle = 'rgba(141,110,99,.8)'; ctx.lineWidth = 1; ctx.stroke(); } }
   }));
   own3(null);
 }
-// geschlossene Körper je sichtbarem Stück (für den Rhino-Export)
+// closed solids per visible piece (for the Rhino export)
 function kehlSolids(r) {
   return (roomRoof(r).kehl || []).flatMap(kg => kg.runs.map(rn => {
     const z0 = kg.z, z1 = kg.z + kg.kv.hb, F = polyArea(rn.F) < 0 ? rn.F.slice().reverse() : rn.F, polys = [F.map(p => [p[0], p[1], z0]).reverse(), F.map(p => [p[0], p[1], z1])];
@@ -206,7 +206,7 @@ function kehlSolids(r) {
   }));
 }
 
-/* ---------- Seitenleiste ---------- */
+/* ---------- Side panel ---------- */
 function kehlCard(r, bm, sec) {
   const p = 'b:' + r.id + ':' + bm.id + ':', ref = bm.ref || 'a';
   let h = '<div class="card sel"><h3>' + esc(beamName(r, bm)) + '<button class="btn" data-act="' + (sec ? 'sdesel' : 'desel') + '">✕</button></h3>';
@@ -226,7 +226,7 @@ function beamDirRow(bm) {
   const x = isCross(bm);
   return '<div class="row"><label>Zur Wand</label><div class="seg"><button data-act="bdir:' + bm.id + ':p" class="' + (!x ? 'on' : '') + '">parallel</button><button data-act="bdir:' + bm.id + ':x" class="' + (x ? 'on' : '') + '">quer</button></div></div>';
 }
-// Aktionen der Seitenleiste; true = erledigt
+// Side panel actions; true = done
 function kehlAct(k, x, y, r) {
   if (!r) return false;
   const bm = (r.beams || []).find(q => q.id === x);
@@ -239,7 +239,7 @@ function kehlAct(k, x, y, r) {
     }
     commit(); renderAll(); return true;
   }
-  if (k === 'bcopy' && bm) {   // nächster Balken im üblichen Abstand (0,8 m), Werte als Schätzwerte
+  if (k === 'bcopy' && bm) {   // next beam at the usual spacing (0.8 m), values as estimates
     const kv = kehlVals(bm), nb = {id: uid(), wall: bm.wall, kind: bm.kind, dir: 'x', ref: bm.ref || 'a', x: null, b: null, z: null, hb: null, xE: Math.round((kv.x + 0.8) * 1000) / 1000, bE: kv.b, zE: kv.z, hbE: kv.hb};
     r.beams.push(nb); UI.sel = UI.view.startsWith('sec:') ? UI.sel : {kind: 'beam', id: nb.id}; if (UI.view.startsWith('sec:')) UI.ssel = {kind: 'beam', id: nb.id};
     UI.active = 'b:' + r.id + ':' + nb.id + ':x'; commit(); renderAll(); toast('Weiterer Balken 0,80 m daneben: Abstand messen'); return true;
