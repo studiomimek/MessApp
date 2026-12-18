@@ -1,15 +1,15 @@
-/* MessApp – Datenmodell: Projekt, Geschoss, Raum, Wand, Öffnung, Schnitt
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – data model: project, storey, room, wall, opening, section
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   3  Datenmodell
+   3  Data model
    ========================================================= */
 const DEFAULTS = {decimals: 3, wallT: 0.24, roofT: 0.30, ceilT: 0.20, roomH: 2.50, sound: true, autoConnect: true, keepAwake: true, measRef: 'back', snap: true, snapGhost: true, heightLines: true};
 const EST = {door: [0.885, 2.01, 0], window: [1.01, 1.26, 0.88], dormer: [1.6, 1.4, 0], roofwin: [0.78, 1.18, 1.0], hk: 1.0, slope: 45, gh: 2.1, ga: 0, beamB: 0.24, beamH: 0.2, kehlB: 0.12, kehlH: 0.18};
 const TYPES = {door: 'Tür', window: 'Fenster', dormer: 'Gaube', roofwin: 'Dachfenster'};
 const SEC_COLORS = ['#7b3fe4', '#e0312b', '#0b8f5a', '#e08a00', '#1f6fd1', '#c2255c'];
-const DORMER_COL = '#a0522d';   // Gauben: eigene Farbe (nicht wie ein Schnitt)
+const DORMER_COL = '#a0522d';   // Dormers: own colour (not like a section)
 
 function newProject() {
   const fl = {id: uid(), name: 'DG', elev: 0};
@@ -39,7 +39,7 @@ function newRoom(sketch) {
 const M = (v, src) => ({v, src: src || 'hand', at: Date.now()});
 const mv = m => (m && isFinite(m.v)) ? m.v : null;
 const roomById = id => P.rooms.find(r => r.id === id) || null;
-// Wandstärke: bei angedockten Wänden die eingetragene Stärke zwischen den Räumen
+// Wall thickness: for docked walls the thickness entered between the rooms
 function wallT(r, i) {
   if (r.dock && r.dock.wall === i) return dockT(r);
   const ch = P.rooms.find(c => c.dock && c.dock.to === r.id && c.dock.toWall === i);
@@ -48,7 +48,7 @@ function wallT(r, i) {
 }
 const dockT = r => mv(r.dock.t) != null ? mv(r.dock.t) : (r.walls[r.dock.wall] && r.walls[r.dock.wall].t != null ? r.walls[r.dock.wall].t : P.settings.wallT);
 const floorOf = r => P.floors.find(f => f.id === r.floor) || P.floors[0];
-// Fußboden des Raums gegenüber dem Geschoss (ab 0.8, Splitlevel, Stufen): r.fz Betrag (Messwert), r.fzDn = tiefer
+// Floor of the room relative to the storey (since 0.8, split level, steps): r.fz amount (measured value), r.fzDn = lower
 const roomDz = r => mv(r.fz) != null ? (r.fzDn ? -1 : 1) * mv(r.fz) : 0;
 const roomZ0 = r => (floorOf(r).elev || 0) + roomDz(r);
 const roomH = r => mv(r.h) != null ? mv(r.h) : P.settings.roomH;

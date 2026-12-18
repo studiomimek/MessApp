@@ -1,8 +1,8 @@
-/* MessApp – Fotos: Bilddaten speichern (IndexedDB) und aufbereiten
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
-   Die Bilder selbst liegen NICHT im Projekt P (localStorage wäre dafür zu klein), sondern in der
-   IndexedDB „messapp-photos“, Schlüssel = Foto-id. Im Projekt stehen nur Lage, Größe und Markierungen.
-   In der Projektdatei (.messapp.json) werden die Bilder als data:-URL unter „photoData“ mitgespeichert. */
+/* MessApp – photos: store image data (IndexedDB) and prepare it
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
+   The images themselves are NOT in the project P (localStorage would be too small), but in the
+   IndexedDB "messapp-photos", key = photo id. The project only holds position, size and marks.
+   In the project file (.messapp.json) the images are saved as data: URLs under "photoData". */
 'use strict';
 
 const PHOTO_MAX = 2400, THUMB_MAX = 480, PHOTO_Q = 0.86;
@@ -35,7 +35,7 @@ const PhotoDB = {
   async keys() { try { return (await this.tx('readonly', st => st && st.getAllKeys())) || [...this.mem.keys()]; } catch (_) { return [...this.mem.keys()]; } },
 };
 
-// Bild aus Datei laden (EXIF-Drehung beachtet der Browser), verkleinern, als JPEG speichern
+// Load an image from a file (the browser applies the EXIF rotation), scale it down, store as JPEG
 async function loadImageEl(blob) {
   const url = URL.createObjectURL(blob);
   try {
@@ -57,7 +57,7 @@ async function prepPhoto(file) {
   return {full: full.blob, thumb: th.blob, w: full.w, h: full.h};
 }
 
-// Bilder zum Zeichnen (Vorschau im Grundriss, volles Bild in der Foto-Ansicht), lädt im Hintergrund
+// Images for drawing (preview in the plan, full image in the photo view), loads in the background
 const photoImgs = new Map();   // id → {thumb, full, busyT, busyF}
 function photoImage(id, wantFull) {
   let e = photoImgs.get(id); if (!e) { e = {}; photoImgs.set(id, e); }
@@ -68,14 +68,14 @@ function photoImage(id, wantFull) {
     PhotoDB.get(id).then(rec => rec && rec[k] ? loadImageEl(rec[k]) : null).then(im => { if (im) { e[k] = im; draw(); if (typeof pvDraw === 'function') pvDraw(); } else e.missing = true; })
       .catch(() => { e.missing = true; });
   }
-  return wantFull ? e.thumb || null : null;   // solange das volle Bild lädt, die Vorschau zeigen
+  return wantFull ? e.thumb || null : null;   // show the preview while the full image is loading
 }
 const photoMissing = id => !!(photoImgs.get(id) || {}).missing;
 
 const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
 async function dataURLToBlob(u) { return (await fetch(u)).blob(); }
 
-// Projektdatei: Bilder als data:-URL anhängen bzw. beim Öffnen wieder in die IndexedDB legen
+// Project file: attach images as data: URLs, or put them back into IndexedDB when opening
 async function photoDataForFile(p) {
   const out = {};
   for (const ph of p.photos || []) { const rec = await PhotoDB.get(ph.id); if (rec && rec.full) out[ph.id] = await blobToDataURL(rec.full); }
@@ -93,7 +93,7 @@ async function importPhotoData(p) {
   }
   return k;
 }
-// Bilder löschen, auf die weder das Projekt noch eine Sicherung im Browser verweist
+// Delete images that are referenced neither by the project nor by a backup in the browser
 async function photoGC() {
   try {
     const used = new Set((P.photos || []).map(ph => ph.id));

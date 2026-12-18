@@ -1,8 +1,8 @@
-/* MessApp – Seitenleiste: Karten für Raum, Wand, Öffnung, Schnitt und ihre Aktionen
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – side panel: cards for room, wall, opening, section and their actions
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
-/* ---------- Seitenleiste ---------- */
+/* ---------- Side panel ---------- */
 function fld(path, opt = {}) {
   const f = field(path); if (!f) return '';
   const m = f.get(), ang = f.kind === 'ang';
@@ -34,12 +34,12 @@ function renderPanel() {
   if (!UI.panelOpen) return;
   const keepScroll = el.scrollTop;
   let h = '';
-  if (pvOpen()) h = pvPanelHtml();   // [Fotos]
-  else if (UI.view === '3d') h = panel3DSel() + panel3D();   // gewähltes Bauteil (edit_3d.js)
-  else if (UI.view.startsWith('sec:')) { const f = findSection(UI.view.slice(4)), ph = typeof photoSel === 'function' ? photoSel() : null; h = ph ? photoCard(ph) : f ? secPanel(f.r, f.s) : ''; }   // [Fotos] gewähltes Foto im Schnitt
+  if (pvOpen()) h = pvPanelHtml();   // [Photos]
+  else if (UI.view === '3d') h = panel3DSel() + panel3D();   // selected element (edit_3d.js)
+  else if (UI.view.startsWith('sec:')) { const f = findSection(UI.view.slice(4)), ph = typeof photoSel === 'function' ? photoSel() : null; h = ph ? photoCard(ph) : f ? secPanel(f.r, f.s) : ''; }   // [Photos] selected photo in the section
   else {
     const r = roomById(UI.room), nt = UI.note && P.notes.find(x => x.id === UI.note);
-    const ph = photoSel();   // [Fotos]
+    const ph = photoSel();   // [Photos]
     if (ph) h = photoCard(ph) + (r ? roomHeader(r, true) : '');
     else if (UI.msel.length) h = mselCard() + (r ? roomHeader(r, true) : '');
     else if (nt) h = noteCard(nt) + (r ? roomHeader(r, true) : '');
@@ -48,7 +48,7 @@ function renderPanel() {
     else if (UI.sel && detailCard(r)) h = detailCard(r) + roomHeader(r, true);
     else h = roomCard(r);
   }
-  const key = UI.view + '|' + (UI.sel ? UI.sel.kind + (UI.sel.id || UI.sel.i) : '') + '|' + ownKey(UI.ssel) + '|' + UI.room + '|' + (UI.note || '') + '|' + (PV.id || UI.photo || '') + '|' + UI.msel.length;   // [Fotos]
+  const key = UI.view + '|' + (UI.sel ? UI.sel.kind + (UI.sel.id || UI.sel.i) : '') + '|' + ownKey(UI.ssel) + '|' + UI.room + '|' + (UI.note || '') + '|' + (PV.id || UI.photo || '') + '|' + UI.msel.length;   // [Photos]
   el.innerHTML = h;
   el.scrollTop = key === UI.panelKey ? keepScroll : 0;
   UI.panelKey = key;
@@ -73,18 +73,18 @@ function roomHeader(r, compact) {
   if (!compact) { h += statusHtml(r); h += outsideHtml(r); if (!r.outside) h += fld('h:' + r.id, {label: r.walls.some(w => w.roof && w.roof.on) ? 'Decke / Kehlbalken' : 'Lichte Raumhöhe'}); h += floorDzHtml(r); h += areaHtml(r); }
   return h + '</div>';
 }
-// Fußboden gegenüber dem Geschoss: gleich, höher oder tiefer (Splitlevel, Stufen)
+// Floor relative to the storey: same, higher or lower (split level, steps)
 function floorDzHtml(r) {
   const st = mv(r.fz) == null ? 'eq' : r.fzDn ? 'dn' : 'up', fl = floorOf(r).name || 'Geschoss';
   let h = '<div class="row"><label>Fußboden</label><div class="seg"><button data-act="rfz:' + r.id + ':eq" class="' + (st === 'eq' ? 'on' : '') + '">wie ' + esc(fl) + '</button><button data-act="rfz:' + r.id + ':up" class="' + (st === 'up' ? 'on' : '') + '">höher</button><button data-act="rfz:' + r.id + ':dn" class="' + (st === 'dn' ? 'on' : '') + '">tiefer</button></div></div>';
   if (st !== 'eq' || UI.fzOpen === r.id) h += fld('fz:' + r.id, {label: 'Höhenunterschied zu ' + esc(fl)}) + '<div class="note">Alle Höhen dieses Raums gelten ab seinem eigenen Fußboden. Der Versatz wirkt in 3D, im Rhino-Export und im PDF.</div>';
   return h;
 }
-// Flächen unter Schrägen (WoFlV) und Volumen
+// Areas under slopes (WoFlV) and volume
 function areaHtml(r) {
   const rf = roomRoof(r), e = rf.est ? '≈' : '', f2 = v => e + fmt(v, 2);
   let h = '<div class="areas">';
-  if (rf.ded && rf.ded.area > 1e-4) {   // Einbauten: Grundfläche abzüglich Wände, Stützen, Bodenöffnungen
+  if (rf.ded && rf.ded.area > 1e-4) {   // Built-ins: floor area minus walls, columns, floor openings
     h += '<div class="arow"><span class="k">Grundfläche (Umriss)</span><span>' + fmt(rf.gross, 2) + ' m²</span></div>' +
       '<div class="arow"><span class="k">abzüglich Einbauten</span><span>−' + fmt(rf.ded.area, 2) + ' m²</span></div>' +
       '<div class="arow sum"><span class="k">Netto-Grundfläche</span><span>' + fmt(rf.area, 2) + ' m²</span></div>';
@@ -116,11 +116,11 @@ function foldHead(key, title, count, extra) {
 function roomCard(r) {
   const sol = solveRoom(r), n = r.walls.length;
   let h = roomHeader(r, false);
-  // Wände
+  // Walls
   h += '<div class="card">' + foldHead('walls', 'Wände', sol.measured + '/' + n);
   if (UI.unfold.walls) for (let i = 0; i < n; i++) h += fld('w:' + r.id + ':' + i, {label: 'Wand <b>' + wallName(r, i) + '</b>', calc: sol.wallState[i] === 'calc' ? sol.lens[i] : null, est: sol.wallState[i] === 'est' ? sol.lens[i] : null});
   h += '</div>';
-  // Öffnungen
+  // Openings
   h += '<div class="card">' + foldHead('open', 'Öffnungen', r.openings.length);
   if (UI.unfold.open) {
     h += r.openings.length ? '<div class="list">' + r.openings.map(o => {
@@ -130,31 +130,31 @@ function roomCard(r) {
     h += '<div class="btns"><button class="btn sm" data-tool="door">+ Tür</button><button class="btn sm" data-tool="window">+ Fenster</button><button class="btn sm" data-tool="dormer">+ Gaube</button></div>';
   }
   h += '</div>';
-  // Schnitte
+  // Sections
   h += '<div class="card">' + foldHead('sec', 'Schnitte', r.sections.length, '<button class="btn sm" data-tool="section">+ Schnitt</button>');
   if (UI.unfold.sec) h += r.sections.length ? '<div class="list">' + r.sections.map(s => {
     const pr = sectionProfile(r, s);
     return '<div class="it" data-pick="section:' + s.id + '"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + SEC_COLORS[sectionIndex(s) % SEC_COLORS.length] + '"></span><span class="k">' + esc(s.name) + ' · ab Wand ' + wallName(r, s.wall) + '</span><span>' + (pr ? 'max. ' + fmt(pr.maxZ, 2) + ' m' : '') + '</span><button class="btn sm" data-view="sec:' + s.id + '">öffnen</button></div>';
   }).join('') + '</div>' : '<div class="note">Für Dachschrägen einen Schnitt quer durch den Raum ziehen.</div>';
   h += '</div>';
-  // Pfetten / Balken
+  // Purlins / beams
   h += '<div class="card">' + foldHead('beam', 'Pfetten / Balken', (r.beams || []).length, '<button class="btn sm" data-tool="beam">+ Balken</button>');
   if (UI.unfold.beam) h += (r.beams || []).length ? '<div class="list">' + r.beams.map(bm => { const bv = isCross(bm) ? kehlVals(bm) : beamVals(bm); return '<div class="it pick" data-pick="beam:' + bm.id + '"><span class="k">' + esc(beamName(r, bm)) + ' · ' + (isCross(bm) ? 'quer zu ' : 'Wand ') + wallName(r, bm.wall) + '</span><span>UK ' + (bv.est.z ? '≈' : '') + fmt(bv.z, 2) + '</span></div>'; }).join('') + '</div>' : '<div class="note">Werkzeug „Balken“ wählen: unten Pfette (parallel zur Wand) oder Kehlbalken (quer durch den Raum), dann in den Raum tippen. Geht auch im Schnitt.</div>';
   h += '</div>';
-  // Einbauten (Wände, Stützen, Schrägen, Bodenöffnungen)
+  // Built-ins (walls, columns, slopes, floor openings)
   h += partListHtml(r);
-  // Diagonalen
+  // Diagonals
   h += '<div class="card">' + foldHead('diag', 'Diagonalen', r.diags.length, '<button class="btn sm" data-tool="diag">+ Diagonale</button>');
   if (UI.unfold.diag) h += r.diags.length ? r.diags.map(d => fld('d:' + r.id + ':' + d.id, {label: 'Diagonale <b>' + letter(d.a) + '–' + letter(d.b) + '</b>', est: dist(sol.pts[d.a], sol.pts[d.b])})).join('') : '<div class="note">Zur Kontrolle, wenn der Raum nicht schließt oder Wände schief sind.</div>';
   h += '</div>';
-  // Drehen
+  // Rotate
   h += '<div class="card"><h3>Raum drehen</h3><div class="btns" style="margin-top:0"><button class="btn" data-act="rotRoom:-90">↻ 90°</button><button class="btn" data-act="rotRoom:90">↺ 90°</button><input class="txt" style="width:90px" inputmode="decimal" data-in="rotDeg" placeholder="Grad"></div>' +
     '<div class="note">' + (r.dock ? 'Angedockt: der Raum dreht sich mit seinem Nachbarraum.' : 'Oder Raum antippen und den Drehgriff (⟳) ziehen. Positiv = gegen den Uhrzeigersinn.') + '</div></div>';
   h += '<div class="btns"><button class="btn dng" data-act="delRoom">Raum löschen</button></div>';
   return h;
 }
 const openingName = (r, o) => TYPES[o.type] + ' ' + (r.openings.filter(x => x.type === o.type).indexOf(o) + 1);
-// DIN-Richtung einer Tür: von der Seite gesehen, zu der sie aufgeht; Band links = DIN links
+// DIN handing of a door: seen from the side it opens towards; hinges on the left = DIN left
 function doorDin(r, o) {
   const sp = openingSpan(r, o), g = sp.g, f = o.swing === 'out' ? mul(g.n, -1) : g.n, left = [-f[1], f[0]];
   const hs = (o.hinge || 'a') === 'a' ? sp.s0 : sp.s1, mid = (sp.s0 + sp.s1) / 2;
@@ -169,7 +169,7 @@ function detailCard(r) {
       fld('w:' + r.id + ':' + i, {label: 'Länge (innen)', calc: sol.wallState[i] === 'calc' ? sol.lens[i] : null, est: sol.wallState[i] === 'est' ? sol.lens[i] : null}) +
       '<div class="row"><label>Wandstärke (m)</label><input class="txt" style="width:110px" inputmode="decimal" data-in="wallT" data-i="' + i + '" value="' + (r.walls[i].t != null ? fmt(r.walls[i].t, 3) : '') + '" placeholder="' + fmt(P.settings.wallT, 3) + '"></div>' +
       '<div class="btns"><button class="btn" data-act="addOp:door:' + i + '">+ Tür</button><button class="btn" data-act="addOp:window:' + i + '">+ Fenster</button><button class="btn" data-act="addOp:dormer:' + i + '">+ Gaube</button>' + (wallRoof(r, i) ? '<button class="btn" data-act="addOp:roofwin:' + i + '">+ Dachfenster</button>' : '') + '<button class="btn" data-act="split:' + i + '">Wand teilen</button></div></div>' +
-      roofCard(r, i, false) + dockCard(r, i) + (typeof photoWallHtml === 'function' ? photoWallHtml(r, i) : '');   // [Fotos] Fotos dieser Wand
+      roofCard(r, i, false) + dockCard(r, i) + (typeof photoWallHtml === 'function' ? photoWallHtml(r, i) : '');   // [Photos] photos of this wall
   }
   if (s.kind === 'corner') {
     const i = s.i, c = r.corners[i], tg = cornerTargets(r)[i];
@@ -196,7 +196,7 @@ function detailCard(r) {
   }
   return '';
 }
-// Karte einer Öffnung (Tür, Fenster, Gaube); sec: im Schnitt gewählt
+// Card of an opening (door, window, dormer); sec: selected in the section
 function openingCard(r, o, sec) {
   const sp = openingSpan(r, o), p = 'o:' + r.id + ':' + o.id + ':', n = r.walls.length, X = '<button class="btn" data-act="' + (sec ? 'sdesel' : 'desel') + '">✕</button>';
   const ref = o.pos.ref || o.prefRef || nearRef(r, o);
@@ -220,7 +220,7 @@ function openingCard(r, o, sec) {
     h += '<div class="row"><span class="k">Aufschlag</span><div class="seg"><button data-act="oswing:in" class="' + (o.swing !== 'out' ? 'on' : '') + '">nach innen</button><button data-act="oswing:out" class="' + (o.swing === 'out' ? 'on' : '') + '">nach außen</button></div></div>' +
       '<div class="row"><span class="k">Anschlag</span><div class="seg"><button data-act="odin:L" class="' + (din === 'L' ? 'on' : '') + '">DIN links</button><button data-act="odin:R" class="' + (din === 'R' ? 'on' : '') + '">DIN rechts</button></div></div>';
   }
-  if (o.type === 'roofwin') {   // Dachflächenfenster (parts.js)
+  if (o.type === 'roofwin') {   // Roof windows (parts.js)
     const rg = roofWinGeom(r, o);
     h += fld(p + 'h', {label: 'Länge in der Schräge'}) + fld(p + 'sill', {label: 'Unterkante über Boden'});
     h += rg.roofKnown ? '<div class="note">Liegt in der Dachfläche von Wand ' + wallName(r, o.wall) + ': waagrecht ' + fmt(rg.d0, 2) + ' bis ' + fmt(rg.d1, 2) + ' m von der Wand, Oberkante ' + (mv(o.sill) == null || mv(o.h) == null ? '≈' : '') + fmt(rg.z1, 2) + ' m. Breite und Länge wie Rahmen-Außenmaß (z. B. 0,78 × 1,18).</div>'
@@ -244,7 +244,7 @@ function openingCard(r, o, sec) {
     '<div class="btns"><button class="btn dng" data-act="delOp:' + o.id + '">Löschen</button></div></div>';
   return h;
 }
-// Andocken: Karte zur gewählten Wand
+// Docking: card for the selected wall
 function dockCard(r, i) {
   const dk = r.dock;
   if (dk && dk.wall === i) {
@@ -269,7 +269,7 @@ function dockCard(r, i) {
   if (!others.length) return '';
   return '<div class="btns" style="margin-bottom:10px"><button class="btn" data-act="dockStart:' + i + '">An Nachbarraum andocken …</button></div>';
 }
-// liegt Raum id in der Andock-Kette von x (dann darf x nicht Elternteil werden: kein Kreis)
+// is room id in the docking chain of x (then x must not become the parent: no cycle)
 function dockChainHas(x, id) { let c = x, k = 0; while (c && c.dock && k++ < 50) { if (c.dock.to === id) return true; c = roomById(c.dock.to); } return false; }
 function createDock(r, i, par, j) {
   if (par.floor !== r.floor) { toast('Andocken geht nur im selben Geschoss'); return; }
@@ -286,7 +286,7 @@ function createDock(r, i, par, j) {
   commit(); renderAll();
   toast(r.name + ' an ' + par.name + ' angedockt. Wandstärke eintragen, dann Raum entlang der Wand ziehen oder Tür verbinden.');
 }
-// gemeinsame Türen eines angedockten Raums werden beim Lösen zu eigenen Türen (Maße, Lage und Anschlag bleiben)
+// when undocking, shared doors of a docked room become its own doors (dimensions, position and handing stay)
 function unlinkDoors(c) {
   const par = c.dock && roomById(c.dock.to);
   c.openings.forEach(o => {
@@ -309,9 +309,9 @@ function undock(r) {
   r.walls[r.dock.wall].t = dockT(r);
   r.dock = null; solveCache.delete(r.id); commit(); renderAll(); toast('Andocken gelöst');
 }
-// Gemeinsame Türen angedockter Räume (ab 0.8): eine Tür in der Andockwand erscheint automatisch in beiden Räumen.
-// Tür des Nachbarn (Elternraum) → hier als verbundene Tür (o.link); eigene Tür in der Andockwand → wandert in den
-// Nachbarraum, hier bleibt die Verbindung (ein hier gemessener Abstand zur Ecke legt dann die Lage des Raums fest).
+// Shared doors of docked rooms (since 0.8): a door in the docking wall appears automatically in both rooms.
+// Door of the neighbour (parent room) → here as a linked door (o.link); own door in the docking wall → moves into the
+// neighbouring room, the link stays here (a distance to the corner measured here then fixes the position of the room).
 function syncDockDoors() {
   P.rooms.forEach(c => {
     const dk = c.dock, par = dk && roomById(dk.to);
@@ -321,7 +321,7 @@ function syncDockDoors() {
       if (po.type !== 'door' || po.wall !== dk.toWall || c.openings.some(o => o.link === po.id) || (dk.noLink || []).includes(po.id)) return;
       const sp = openingSpan(par, po), s = on(gc, sp.g.at((sp.s0 + sp.s1) / 2)); if (s == null) return;
       const same = c.openings.find(o => o.type === 'door' && !o.link && o.wall === dk.wall && (() => { const q = openingSpan(c, o); return Math.abs(dot(sub(q.g.at((q.s0 + q.s1) / 2), gc.a), gc.d) - s) < Math.max(0.3, sp.w / 2); })());
-      if (same) { same.link = po.id; same.w = null; same.h = null; same.sill = null; delete same.swing; delete same.hinge; if (!dk.door) dk.door = same.id; return; }   // eigene Tür an derselben Stelle = dieselbe Tür
+      if (same) { same.link = po.id; same.w = null; same.h = null; same.sill = null; delete same.swing; delete same.hinge; if (!dk.door) dk.door = same.id; return; }   // own door at the same spot = the same door
       const o = {id: uid(), type: 'door', wall: dk.wall, link: po.id, w: null, h: null, sill: null, pos: {t: clamp(s / gc.L, 0, 1)}};
       c.openings.push(o); if (!dk.door) dk.door = o.id;
     });
@@ -343,7 +343,7 @@ function linkDoor(r, poId) {
   commit(); renderAll();
   toast('Tür verbunden. Jetzt in diesem Raum den Abstand der Tür zur Ecke messen.');
 }
-// Dach an Wand w (Schräge oder senkrechte Wand, Kniestock, Neigung, Knicke); sec: im Schnitt gewählt
+// Roof at wall w (slope or vertical wall, knee wall, pitch, kinks); sec: selected in the section
 function roofCard(r, w, sec) {
   const rf = r.walls[w].roof, on = !!(rf && rf.on), p = 'rf:' + r.id + ':' + w + ':', kinks = (rf && rf.kinks) || [];
   let h = '<div class="card' + (sec ? ' sel' : '') + '"><h3>Dach an Wand ' + wallName(r, w) + (sec ? '<button class="btn" data-act="sdesel">✕</button>' : '') + '</h3>';
@@ -370,9 +370,9 @@ function roofCard(r, w, sec) {
   h += '<div class="btns">' + bs.map(bm => '<button class="btn sm" data-' + (sec ? 'ssel="beam:' : 'pick="beam:') + bm.id + '">' + esc(beamName(r, bm)) + '</button>').join('') + '<button class="btn sm" data-act="addBeamW:' + w + '">+ Pfette an dieser Wand</button></div>';
   return h + '</div>';
 }
-// Pfette / Balken: Art, Bezugswand, Unterkante, Abstand, Breite
+// Purlin / beam: kind, reference wall, underside, distance, width
 function beamCard(r, bm, sec) {
-  if (isCross(bm)) return kehlCard(r, bm, sec);   // Balken quer zur Wand (kehl.js)
+  if (isCross(bm)) return kehlCard(r, bm, sec);   // Beams across the wall (kehl.js)
   const p = 'b:' + r.id + ':' + bm.id + ':';
   let h = '<div class="card sel"><h3>' + esc(beamName(r, bm)) + '<button class="btn" data-act="' + (sec ? 'sdesel' : 'desel') + '">✕</button></h3>';
   h += '<div class="row"><div class="seg wrap">' + BEAM_KINDS.map(k => '<button data-act="bkind:' + bm.id + ':' + k + '" class="' + ((bm.kind || 'Pfette') === k ? 'on' : '') + '">' + k + '</button>').join('') + '</div></div>';
@@ -385,18 +385,18 @@ function beamCard(r, bm, sec) {
   h += '<div class="btns"><button class="btn dng" data-act="delBeam:' + bm.id + '">Löschen</button></div></div>';
   return h;
 }
-// Stärke (Dach, Gaubendach, Decke): leer = Standard aus den Einstellungen; im Schnitt als Band über der Decke
+// Thickness (roof, dormer roof, ceiling): empty = default from the settings; in a section as a band above the ceiling
 function thRow(lbl, key, attrs, v, def) {
   return '<div class="row"><label>' + lbl + '</label><input class="txt" style="width:110px" inputmode="decimal" data-in="' + key + '" ' + attrs + ' value="' + (v != null ? fmt(v, 3) : '') + '" placeholder="' + fmt(def, 2) + '"></div>';
 }
-// Decke / Kehlbalken (gilt für den ganzen Raum)
+// Ceiling / collar beam (applies to the whole room)
 function topCard(r) {
   let h = '<div class="card sel"><h3>Decke / Kehlbalken<button class="btn" data-act="sdesel">✕</button></h3>' + fld('h:' + r.id, {label: 'Höhe über Boden'}) + thRow('Deckenstärke (m)', 'ceilT', '', r.ct, P.settings.ceilT);
   if (r.hE != null && mv(r.h) == null) h += '<div class="btns"><button class="btn" data-act="topClear">Geschätzte Decke entfernen</button></div>';
   return h + '<div class="note">Gilt für den ganzen Raum. Leer lassen, wenn die Schrägen bis zum First gehen.</div></div>';
 }
-// Seitenleiste in der Schnittansicht: gewähltes Bauteil, sonst Übersicht des Schnitts
-// Mehrfachauswahl (Rahmen) im Grundriss
+// Side panel in the section view: selected element, otherwise overview of the section
+// Multiple selection (marquee) in the plan
 function mselCard() {
   const by = {}; UI.msel.forEach(m => { (by[m.room] = by[m.room] || []).push(m.i); });
   const list = Object.entries(by).map(([id, is]) => { const r = roomById(id); return r ? '<div class="arow"><span class="k">' + esc(r.name) + '</span><span>' + is.sort((a, b) => a - b).map(letter).join(', ') + '</span></div>' : ''; }).join('');
@@ -465,7 +465,7 @@ function panel3D() {
   return h;
 }
 
-/* ---------- Aktionen der Seitenleiste ---------- */
+/* ---------- Side panel actions ---------- */
 function startEdit(path) { UI.editing = path; renderPanel(); }
 function commitEdit(path, text) {
   const f = field(path); UI.editing = null;
@@ -473,7 +473,7 @@ function commitEdit(path, text) {
   const v = parseNum(text);
   if (v === null) { if (f.get()) { f.set(null); commit(); } renderAll(); return; }
   if (isNaN(v)) { toast('Bitte eine Zahl eingeben, z. B. 3,455'); renderAll(); return; }
-  // Einbau: Abstand von der Wand und Höhe über Boden dürfen 0 sein
+  // Built-in: distance from the wall and height above floor may be 0
   if (f.kind === 'len' && !((v > 0 || (v === 0 && /^e:.*:(zb|d)$/.test(path))) && v < 100)) { toast(v >= 100 ? 'Bitte in Metern eingeben, z. B. 3,455' : 'Bitte eine Länge größer 0 eingeben'); renderAll(); return; }
   if (f.kind === 'ang') {
     const isCorner = path.startsWith('c:'), isKink = /:K[^:]*_a$/.test(path), isDormer = /:ga$/.test(path), isPartA = /^e:.*:(a|S[^:]*_a)$/.test(path);
@@ -490,7 +490,7 @@ function onPanelClick(e) {
   const lk = t.closest('[data-lock]'); if (lk) { toggleLock(lk.dataset.lock, lk.dataset.est); return; }
   const vw = t.closest('[data-view]'); if (vw) { setView(vw.dataset.view); return; }
   const tl = t.closest('[data-tool]'); if (tl) { setView('plan'); setTool(tl.dataset.tool); return; }
-  const r3 = t.closest('[data-room3]'); if (r3) { const rr = roomById(r3.dataset.room3); if (rr) { if (rr.floor !== UI.floor) { UI.floor = rr.floor; if (UI.overlay === rr.floor) UI.overlay = null; P.ui = {floor: UI.floor, overlay: UI.overlay}; } UI.room = rr.id; UI.sel = {kind: 'room'}; UI.active = null; renderAll(); } return; }   // 3D: Raum wählen
+  const r3 = t.closest('[data-room3]'); if (r3) { const rr = roomById(r3.dataset.room3); if (rr) { if (rr.floor !== UI.floor) { UI.floor = rr.floor; if (UI.overlay === rr.floor) UI.overlay = null; P.ui = {floor: UI.floor, overlay: UI.overlay}; } UI.room = rr.id; UI.sel = {kind: 'room'}; UI.active = null; renderAll(); } return; }   // 3D: select room
   const rm = t.closest('[data-room]'); if (rm) { UI.room = rm.dataset.room; UI.sel = null; UI.roomList = false; renderAll(); return; }
   const ss = t.closest('[data-ssel]');
   if (ss) {
@@ -523,7 +523,7 @@ function onPanelChange(e) {
     const v = parseNum(t.value), i = +t.dataset.i;
     if (v === null) r.walls[i].t = null; else if (v > 0 && v < 2) r.walls[i].t = v; else { toast('Wandstärke in Metern, z. B. 0,24'); renderPanel(); return; }
     commit(); renderAll();
-  } else if (k === 'roofT' || k === 'dormT' || k === 'ceilT') {   // Stärke Dach / Gaubendach / Decke (0.8)
+  } else if (k === 'roofT' || k === 'dormT' || k === 'ceilT') {   // Thickness roof / dormer roof / ceiling (0.8)
     const v = parseNum(t.value);
     if (!(v === null || (v >= 0 && v < 2))) { toast('Stärke in Metern, z. B. 0,30'); renderPanel(); return; }
     if (k === 'roofT') { const rf = ensureRoof(r, +t.dataset.i); rf.th = v; }
@@ -566,7 +566,7 @@ async function doAct(a) {
   const selId = (UI.view.startsWith('sec:') && UI.ssel ? UI.ssel.id : null) || (UI.sel && UI.sel.id);
   if (k === 'desel') { UI.sel = null; renderAll(); return; }
   if (k === 'sdesel') { UI.ssel = null; UI.note = null; if (UI.view === '3d') UI.sel = null; renderAll(); return; }
-  if (k === 'go3') { act3(a.slice(4)); return; }   // Bearbeiten in 3D (edit_3d.js)
+  if (k === 'go3') { act3(a.slice(4)); return; }   // Editing in 3D (edit_3d.js)
   if (k === 'sel3wall' && r) { selectItem(r, {kind: 'wall', i: +x}); return; }
   if (k === 'hideFloor') {
     const rs = P.rooms.filter(q => q.floor === x), vis = rs.some(q => !q.hidden);
@@ -588,8 +588,8 @@ async function doAct(a) {
     renderAll(); return;
   }
   if (!r) return;
-  if (partAct(k, x, y, r)) return;   // Einbauten, Außenraum (parts.js)
-  if (kehlAct(k, x, y, r)) return;   // Balken quer (kehl.js)
+  if (partAct(k, x, y, r)) return;   // Built-ins, outdoor space (parts.js)
+  if (kehlAct(k, x, y, r)) return;   // Cross beams (kehl.js)
   if (k === 'delRoom') {
     if (!(await ask('Raum „' + r.name + '“ mit allen Maßen löschen?', 'Löschen'))) return;
     P.rooms.filter(c => c.dock && c.dock.to === r.id).forEach(c => { rebaseSketch(c); unlinkDoors(c); c.walls[c.dock.wall].t = dockT(c); c.dock = null; solveCache.delete(c.id); });
@@ -622,7 +622,7 @@ async function doAct(a) {
   }
   if (k === 'delOp') {
     const od = r.openings.find(o => o.id === x);
-    if (od && od.link && r.dock) { r.dock.noLink = (r.dock.noLink || []).concat([od.link]); toast('Tür nur in diesem Raum entfernt. Sie bleibt im Nachbarraum.'); }   // nicht wieder automatisch verbinden
+    if (od && od.link && r.dock) { r.dock.noLink = (r.dock.noLink || []).concat([od.link]); toast('Tür nur in diesem Raum entfernt. Sie bleibt im Nachbarraum.'); }   // don't reconnect automatically
     r.openings = r.openings.filter(o => o.id !== x);
     if (r.dock && r.dock.door === x) r.dock.door = null;
     P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id) { const lo = c.openings.find(o => o.link === x); if (lo) { rebaseSketch(c); c.openings = c.openings.filter(o => o !== lo); if (c.dock.door === lo.id) c.dock.door = null; } } });
@@ -636,19 +636,19 @@ async function doAct(a) {
   if (k === 'ron') { const rf = ensureRoof(r, +x); rf.on = y === '1'; if (rf.on && mv(rf.hk) == null) UI.active = 'rf:' + r.id + ':' + x + ':hk'; commit(); renderAll(); return; }
   if (k === 'addKink') { addKink(r, +x); return; }
   if (k === 'delKink') { const rf = r.walls[+x] && r.walls[+x].roof; if (rf) rf.kinks = rf.kinks.filter(q => q.id !== y); commit(); renderAll(); return; }
-  if (k === 'kby') {   // kby:rf:<wand>:<knick>:z|d  bzw.  kby:o:<öffnung>:<knick>:z|d
+  if (k === 'kby') {   // kby:rf:<wall>:<kink>:z|d  or  kby:o:<opening>:<kink>:z|d
     const [, kind, ref, kid, by] = a.split(':');
     if (kind === 'rf') { const rf = r.walls[+ref] && r.walls[+ref].roof, kk = rf && rf.kinks.find(q => q.id === kid); if (kk) setKinkBy(roofVals(r, +ref).segs, kk, by); }
     else { const o = r.openings.find(q => q.id === ref), kk = o && (o.kinks || []).find(q => q.id === kid); if (kk) setKinkBy(dormerVals(o).segs, kk, by); }
     commit(); renderAll(); return;
   }
-  if (k === 'rfz') {   // Fußboden gleich/höher/tiefer
+  if (k === 'rfz') {   // Floor same/higher/lower
     const rr = roomById(x); if (!rr) return;
     if (y === 'eq') { rr.fz = null; rr.fzDn = false; UI.fzOpen = null; if (UI.active === 'fz:' + rr.id) UI.active = null; }
     else { rr.fzDn = y === 'dn'; UI.fzOpen = rr.id; if (mv(rr.fz) == null) UI.active = 'fz:' + rr.id; }
     commit(); renderAll(); if (y !== 'eq' && mv(rr.fz) == null) toast('Höhenunterschied messen oder eintippen (z. B. 3 Stufen ≈ 0,51)'); return;
   }
-  if (k === 'kdir') {   // kdir:rf:<wand>:<knick>:up|down  bzw.  kdir:o:<öffnung>:<knick>:up|down
+  if (k === 'kdir') {   // kdir:rf:<wall>:<kink>:up|down  or  kdir:o:<opening>:<kink>:up|down
     const [, kind, ref, kid, dir] = a.split(':');
     const kk = kind === 'rf' ? (r.walls[+ref] && r.walls[+ref].roof && r.walls[+ref].roof.kinks.find(q => q.id === kid)) : ((r.openings.find(q => q.id === ref) || {}).kinks || []).find(q => q.id === kid);
     if (kk) { setKinkDir(kk, dir); commit(); renderAll(); }
@@ -671,11 +671,11 @@ async function doAct(a) {
     const s = secOf(), ln = s && sectionLine(r, s); if (!s) return;
     if (x === 'L') { const old = s.ang; s.ang = 90; if (!sectionLine(r, s)) { s.ang = old; toast('So trifft der Schnitt keine Wand'); return; } commit(); renderAll(); toast(s.name + ' steht senkrecht auf Wand ' + wallName(r, s.wall)); return; }
     if (!ln) return;
-    // Schnitt an der Gegenwand neu ansetzen: dort senkrecht, an der Stelle, wo er sie jetzt trifft
+    // Restart the section at the opposite wall: perpendicular there, at the spot where it currently hits it
     const w = ln.wallEnd, g = wallGeom(r, w), old = JSON.stringify([s.wall, s.pos, s.ang]);
     s.wall = w; s.pos = {t: clamp(posOnWall(r, w, ln.E) / g.L, 0.02, 0.98)}; s.ang = 90; delete s.prefRef;
     if (!sectionLine(r, s)) { [s.wall, s.pos, s.ang] = JSON.parse(old); toast('Von Wand ' + wallName(r, w) + ' aus trifft der Schnitt keine Wand'); return; }
-    P.notes.forEach(nt => { if (nt.sec !== s.id) return; const W = ln.W, fl = q => [W - q[0], q[1]]; if (nt.type === 'text') nt.p = fl(nt.p); else nt.pts = nt.pts.map(fl); });   // Blickrichtung kehrt sich um
+    P.notes.forEach(nt => { if (nt.sec !== s.id) return; const W = ln.W, fl = q => [W - q[0], q[1]]; if (nt.type === 'text') nt.p = fl(nt.p); else nt.pts = nt.pts.map(fl); });   // The viewing direction is reversed
     delete SV[s.id]; commit(); renderAll(); toast(s.name + ' setzt jetzt senkrecht an Wand ' + wallName(r, w) + ' an'); return;
   }
   if (k === 'sref') {
@@ -687,7 +687,7 @@ async function doAct(a) {
   }
 }
 
-// Richtung nach dem Knick: steigend (zur Raummitte hin höher) oder fallend (negative Neigung)
+// Direction after the kink: rising (higher towards the room centre) or falling (negative pitch)
 function kinkDirRow(act, k) {
   const a = or3(k.a, k.aE, 0), dn = a < 0;
   return '<div class="row"><label>Danach</label><div class="seg"><button data-act="' + act + ':up" class="' + (!dn ? 'on' : '') + '">steigend</button><button data-act="' + act + ':down" class="' + (dn ? 'on' : '') + '">fallend</button></div></div>';
@@ -698,12 +698,12 @@ function setKinkDir(k, dir) {
   k.aE = f(k.aE != null ? k.aE : (neg ? -5 : 5));
   if (mv(k.a) == null && Math.abs(k.aE) < 0.5) k.aE = neg ? -5 : 5;
 }
-// Lage eines Knicks: über die Höhe oder über den Abstand von der Wand (für flache Stücke)
+// Position of a kink: via the height or via the distance from the wall (for flat pieces)
 function kinkByRow(act, k) {
   const d = k.by === 'd';
   return '<div class="row"><label>Lage über</label><div class="seg"><button data-act="' + act + ':z" class="' + (!d ? 'on' : '') + '">Höhe</button><button data-act="' + act + ':d" class="' + (d ? 'on' : '') + '">Abstand</button></div></div>';
 }
-// neuer Knick hinter dem letzten Abschnitt; flaches Stück: Lage über den Abstand (teilt z. B. ein flaches Gaubendach)
+// new kink behind the last segment; flat piece: position via the distance (e.g. splits a flat dormer roof)
 function newKink(segs, depthEnd, upper) {
   const last = segs[segs.length - 1], flat = last.a < 3;
   if (flat) {
@@ -713,7 +713,7 @@ function newKink(segs, depthEnd, upper) {
   const z = last.z0 + Math.max(0.3, (upper - last.z0) * 0.5), a = last.a >= 30 ? Math.max(5, last.a - 20) : Math.min(70, last.a + 20);
   return {id: uid(), z: null, a: null, zE: Math.round(z * 20) / 20, aE: Math.round(a)};
 }
-// Dach teilen: neuer Knick oberhalb des letzten (Schätzwerte, im Schnitt an den Kreisen ziehbar)
+// Split the roof: new kink above the last one (estimates, draggable at the circles in the section)
 function addKink(r, w) {
   const rf = ensureRoof(r, w); rf.on = true;
   const rv = roofVals(r, w), rr = roomRoof(r), last = rv.segs[rv.segs.length - 1];
@@ -731,7 +731,7 @@ function addDormerKink(r, o) {
   UI.active = 'o:' + r.id + ':' + o.id + ':K' + k.id + '_' + kinkKey(k);
   commit(); renderAll(); toast(k.by === 'd' ? 'Gaubendach geteilt: Abstand von der Wand messen, Neigung danach eintippen.' : 'Knick im Gaubendach angelegt: Höhe messen, Neigung danach eintippen.');
 }
-// Knick zwischen Lage über Höhe und Lage über Abstand umschalten (aktuelle Lage bleibt als Schätzwert erhalten)
+// Toggle a kink between position by height and position by distance (the current position is kept as an estimate)
 function setKinkBy(segs, k, by) {
   if (kinkKey(k) === by) return;
   const j = segs.findIndex(sg => sg.kink === k), sg = j >= 0 ? segs[j] : null;

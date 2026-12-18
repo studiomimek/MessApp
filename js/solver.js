@@ -1,11 +1,11 @@
-/* MessApp – Form-Berechnung (Ausgleich), Andocken, Wandbezug für Öffnungen und Schnitte
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – shape solver (least squares), docking, wall reference for openings and sections
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   4  Form-Berechnung (Ausgleich nach kleinsten Quadraten)
+   4  Shape solver (least-squares adjustment)
    ========================================================= */
-// Löst A x = b (A quadratisch) mit Spaltenpivotsuche
+// Solves A x = b (A square) with column pivoting
 function gaussSolve(A, b) {
   const n = b.length, M2 = A.map((row, i) => row.concat([b[i]]));
   for (let c = 0; c < n; c++) {
@@ -18,7 +18,7 @@ function gaussSolve(A, b) {
   for (let r = n - 1; r >= 0; r--) { let s = M2[r][n]; for (let k = r + 1; k < n; k++) s -= M2[r][k] * x[k]; x[r] = s / M2[r][r]; }
   return x;
 }
-// Rang einer Zeilenmenge (Zeilen werden normiert)
+// Rank of a set of rows (rows are normalised)
 function rankOf(rows) {
   const R = rows.map(r => { const l = Math.hypot(...r); return l > 1e-12 ? r.map(v => v / l) : null; }).filter(Boolean);
   if (!R.length) return 0;
@@ -57,7 +57,7 @@ function solveLocal(r) {
   solveCache.set(r.id, {key, res});
   return res;
 }
-// Form eines Raums; ein angedockter Raum wird starr an die Wand seines Nachbarn gesetzt (er wandert mit, wenn sich dort etwas ändert)
+// Shape of a room; a docked room is placed rigidly against its neighbour's wall (it moves along when something changes there)
 let dockDepth = 0;
 function solveRoom(r) {
   const res = solveLocal(r);
@@ -72,7 +72,7 @@ function solveRoom(r) {
   solveCache.set(r.id, {key: solveKey(r), res: res2});
   return res2;
 }
-// Lage eines angedockten Raums: Drehung theta und Verschiebung T für seine (lokal gelöste) Form
+// Position of a docked room: rotation theta and translation T for its (locally solved) shape
 function dockPlacement(r, res) {
   const dk = r.dock, par = roomById(dk.to);
   if (!par || par === r) return null;
@@ -85,8 +85,8 @@ function dockPlacement(r, res) {
   const target = add(add(ap, mul(np, dockT(r))), mul(dp, e));
   return {theta, T: sub(target, rot(bc, theta)), e, dp};
 }
-// Versatz entlang der Wand: Ecke (wall+1) des angedockten Raums gegenüber Ecke toWall des Nachbarn.
-// Mit gemeinsamer Tür (in beiden Räumen eingemessen) ergibt er sich aus der Tür, sonst ist er frei (ziehen oder eintippen).
+// Offset along the wall: corner (wall+1) of the docked room relative to corner toWall of the neighbour.
+// With a shared door (measured in both rooms) it follows from the door, otherwise it is free (drag or type).
 function dockAnchor(r) {
   const dk = r.dock; if (!dk || !dk.door) return null;
   const oc = r.openings.find(o => o.id === dk.door), par = roomById(dk.to);
@@ -114,7 +114,7 @@ function solveRoomRaw(r, prev) {
   const a0 = vang(sub(S[1], S[0]));
   const pt = (X, i) => [X[2 * (i % n)], X[2 * (i % n) + 1]];
   const turn = (X, i) => wrapPi(vang(sub(pt(X, i + 1), pt(X, i))) - vang(sub(pt(X, i), pt(X, i - 1 + n))));
-  // Residuen-Liste mit Art (hard/soft) für die Auswertung
+  // List of residuals with kind (hard/soft) for the evaluation
   const kinds = [];
   kinds.push('g', 'g', 'g');
   for (let i = 0; i < n; i++) kinds.push(meas[i] != null ? 'w' : 'ws');
@@ -166,7 +166,7 @@ function solveRoomRaw(r, prev) {
   J = jac(X, rr);
   const pts = []; for (let i = 0; i < n; i++) pts.push([X[2 * i], X[2 * i + 1]]);
 
-  // --- Auswertung ---
+  // --- Evaluation ---
   const hardRows = J.filter((row, i) => kinds[i] === 'g' || kinds[i] === 'w' || kinds[i] === 'd' || kinds[i] === 'c');
   const rank = rankOf(hardRows);
   const deficiency = p - rank;
@@ -177,7 +177,7 @@ function solveRoomRaw(r, prev) {
     row[2 * a] = u[0]; row[2 * a + 1] = u[1]; row[2 * b] = -u[0]; row[2 * b + 1] = -u[1];
     return row;
   };
-  // Welche ungemessenen Wände sind schon bestimmt, welche würden helfen?
+  // Which unmeasured walls are already determined, which would help?
   const wallState = meas.map((v, i) => {
     if (v != null) return 'meas';
     return rankOf(hardRows.concat([wallRow(i)])) === rank ? 'calc' : 'est';
@@ -195,16 +195,16 @@ function solveRoomRaw(r, prev) {
   const lens = []; for (let i = 0; i < n; i++) lens.push(dist(pts[i], pts[(i + 1) % n]));
   const lenRes = meas.map((v, i) => v != null ? lens[i] - v : 0);
   const diagRes = diags.map(d => ({id: d.id, r: dist(pts[d.a], pts[d.b]) - mv(d.len)}));
-  const angles = []; for (let i = 0; i < n; i++) angles.push(180 - turn(X, i) / DEG);   // Innenwinkel
+  const angles = []; for (let i = 0; i < n; i++) angles.push(180 - turn(X, i) / DEG);   // Interior angles
   const angDev = tg.map((t, i) => t.hard ? wrapPi(turn(X, i) - t.t) / DEG : 0);
-  // Schlussfehler: Umlauf mit gemessenen Längen und Sollwinkeln
+  // Closing error: loop with measured lengths and target angles
   let gap = null;
   if (meas.every(v => v != null) && tg.every(t => t.hard)) {
     let th = a0, x = 0, y = 0;
     for (let i = 0; i < n; i++) { if (i > 0) th += tg[i].t; x += meas[i] * Math.cos(th); y += meas[i] * Math.sin(th); }
     gap = Math.hypot(x, y);
   }
-  // längste noch nicht gemessene Diagonale als Vorschlag
+  // longest diagonal not yet measured as a suggestion
   let diagSug = null;
   if (n >= 4) {
     let best = 0;
@@ -220,28 +220,28 @@ function solveRoomRaw(r, prev) {
 function dot2(a) { let s = 0; for (const v of a) s += v * v; return s; }
 
 /* =========================================================
-   5  Wandbezug für Öffnungen und Schnitte
+   5  Wall reference for openings and sections
    ========================================================= */
 function wallGeom(r, i) {
   const sol = solveRoom(r), n = sol.pts.length;
   const a = sol.pts[i % n], b = sol.pts[(i + 1) % n], L = dist(a, b), d = norm(sub(b, a));
   return {a, b, L, d, n: outN(d), at: s => add(a, mul(d, s))};
 }
-// Lage einer Öffnung auf ihrer Wand: Anfang s0 und Ende s1 (ab Ecke a)
+// Position of an opening on its wall: start s0 and end s1 (from corner a)
 function openingSpan(r, o) {
   const g = wallGeom(r, o.wall);
-  const lk = linkedOf(r, o), src = lk || o;           // gemeinsame Tür: Breite kommt vom Nachbarraum
+  const lk = linkedOf(r, o), src = lk || o;           // shared door: width comes from the neighbouring room
   const w = mv(src.w) != null ? mv(src.w) : EST[src.type][0];
   let s0;
   if (o.pos.ref && mv(o.pos.d) != null) s0 = o.pos.ref === 'a' ? mv(o.pos.d) : g.L - mv(o.pos.d) - w;
-  else if (lk) {                                       // Lage aus der Tür im Nachbarraum übernehmen
+  else if (lk) {                                       // take the position from the door in the neighbouring room
     const par = roomById(r.dock.to), ps = openingSpan(par, lk), c = ps.g.at((ps.s0 + ps.s1) / 2);
     s0 = dot(sub(c, g.a), g.d) - w / 2;
   }
   else s0 = (o.pos.t != null ? o.pos.t : 0.5) * g.L - w / 2;
   return {s0, s1: s0 + w, w, g, locked: !!(o.pos.ref && mv(o.pos.d) != null), linked: lk};
 }
-// Schnittlinie im Grundriss: Start auf der Bezugswand, Ende an der gegenüberliegenden Wand
+// Section line in the plan: start on the reference wall, end at the opposite wall
 function sectionLine(r, s) {
   const g = wallGeom(r, s.wall), sol = solveRoom(r), n = sol.pts.length;
   let pos;

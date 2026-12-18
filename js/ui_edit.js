@@ -1,15 +1,15 @@
-/* MessApp – Raum-Bearbeitung, Andocken, Dialoge, Geschosse
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – room editing, docking, dialogs, storeys
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
-/* ---------- Raum-Bearbeitung ---------- */
+/* ---------- Room editing ---------- */
 function addRoom(sketch) {
   const r = newRoom(sketch);
   P.rooms.push(r); UI.room = r.id; UI.sel = {kind: 'wall', i: 0}; UI.active = 'w:' + r.id + ':0';
   commit(); setTool('select'); renderAll();
   toast('Raum mit ' + sketch.length + ' Wänden angelegt. Jetzt Wand ' + wallName(r, 0) + ' messen.');
 }
-// Raum um seinen Schwerpunkt drehen (angedockte Räume drehen mit ihrem Nachbarn)
+// Rotate a room about its centroid (docked rooms rotate with their neighbour)
 function rotateRoom(r, deg) {
   if (r.dock) { toast('Angedockter Raum: er dreht sich mit dem Nachbarraum'); return; }
   rebaseSketch(r);
@@ -45,13 +45,13 @@ function deleteCorner(r, i) {
   (r.beams || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
   (r.parts || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
   (r.ceils || []).forEach(s => { if (s.wall === i) s.wall = (i - 1 + n) % n; if (s.wall > i) s.wall--; if (s.wall >= n - 1) s.wall = 0; });
-  if (typeof photosDeleteCorner === 'function') photosDeleteCorner(r, i, n);   // [Fotos]
+  if (typeof photosDeleteCorner === 'function') photosDeleteCorner(r, i, n);   // [Photos]
   const fixW = w => { if (w === i) w = (i - 1 + n) % n; if (w > i) w--; if (w >= n - 1) w = 0; return w; };
   if (r.dock) r.dock.wall = fixW(r.dock.wall);
   P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id) c.dock.toWall = fixW(c.dock.toWall); });
   UI.sel = null; commit(); renderAll();
 }
-function shiftRefs(r, i, d) {   // nach dem Teilen von Wand i: Verweise auf spätere Wände/Ecken verschieben
+function shiftRefs(r, i, d) {   // after splitting wall i: shift references to later walls/corners
   if (r.dock && r.dock.wall > i) r.dock.wall += d;
   P.rooms.forEach(c => { if (c.dock && c.dock.to === r.id && c.dock.toWall > i) c.dock.toWall += d; });
   r.diags.forEach(x => { if (x.a > i) x.a += d; if (x.b > i) x.b += d; });
@@ -60,25 +60,25 @@ function shiftRefs(r, i, d) {   // nach dem Teilen von Wand i: Verweise auf spä
   (r.beams || []).forEach(s => { if (s.wall > i) s.wall += d; });
   (r.parts || []).forEach(s => { if (s.wall > i) s.wall += d; });
   (r.ceils || []).forEach(s => { if (s.wall > i) s.wall += d; });
-  if (typeof photosShiftWalls === 'function') photosShiftWalls(r, i, d);   // [Fotos] Fotos an Wänden
+  if (typeof photosShiftWalls === 'function') photosShiftWalls(r, i, d);   // [Photos] photos on walls
 }
 function addOpening(r, type, wall, t) {
   const o = {id: uid(), type, wall, w: null, h: null, sill: null, pos: {t: t != null ? t : 0.5}};
   r.openings.push(o);
-  if (UI.view.startsWith('sec:')) UI.ssel = {kind: type === 'dormer' ? 'dormer' : 'opening', id: o.id};   // im Schnitt angelegt: dort gewählt
+  if (UI.view.startsWith('sec:')) UI.ssel = {kind: type === 'dormer' ? 'dormer' : 'opening', id: o.id};   // created in a section: selected there
   else UI.sel = {kind: 'opening', id: o.id};
   UI.active = 'o:' + r.id + ':' + o.id + ':w';
   commit(); setTool('select'); renderAll();
   toast(TYPES[type] + ' gesetzt. Jetzt die Breite messen.');
   return o;
 }
-function addSection(r, wall, t, ang, opt) {   // opt.noRoof (ab 0.10, aus 3D): keine Schrägen an den Enden ergänzen
+function addSection(r, wall, t, ang, opt) {   // opt.noRoof (since 0.10, from 3D): don't add slopes at the ends
   const s = {id: uid(), name: 'S' + (P.rooms.reduce((k, x) => k + x.sections.length, 0) + 1), wall, pos: {t}, ang};
-  // eindeutigen Namen sicherstellen
+  // ensure a unique name
   const names = new Set(); P.rooms.forEach(x => x.sections.forEach(y => names.add(y.name)));
   for (let k = 1; names.has(s.name); k++) s.name = 'S' + k;
   r.sections.push(s);
-  // Wände an beiden Enden bekommen eine Schräge, falls dort noch nichts festgelegt ist
+  // Walls at both ends get a slope if nothing has been set there yet
   const ln = sectionLine(r, s);
   if (!(opt && opt.noRoof)) [wall, ln ? ln.wallEnd : null].forEach(w => { if (w != null && !r.walls[w].roof) { ensureRoof(r, w).on = true; } });
   UI.sel = {kind: 'section', id: s.id};
@@ -105,7 +105,7 @@ function selectItem(r, sel) {
   renderAll();
 }
 
-/* ---------- Bestätigungsdialog (statt confirm) ---------- */
+/* ---------- Confirmation dialog (instead of confirm) ---------- */
 function ask(text, okLabel) {
   return new Promise(res => {
     const ov = document.createElement('div'); ov.className = 'ov on';
@@ -119,10 +119,10 @@ function askText(title, val) {
     const ov = document.createElement('div'); ov.className = 'ov on';
     ov.innerHTML = '<div class="dlg"><h2><span>' + esc(title) + '</span></h2><textarea id="askTxt" class="txt" style="height:90px;padding:8px">' + esc(val || '') + '</textarea><div class="btns"><button class="btn" data-a="0">Abbrechen</button><button class="btn pri" data-a="1">OK</button></div></div>';
     ov.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b || e.target === ov) { const v = $('#askTxt').value; ov.remove(); res(b && b.dataset.a === '1' ? v : null); } });
-    document.body.appendChild(ov); setTimeout(() => $('#askTxt').focus(), 50);
+    document.body.appendChild(ov); setTimeout(() => { const t = $('#askTxt'); if (t) t.focus(); }, 50);   // the dialog may already be closed
   });
 }
-/* ---------- Geschosse ---------- */
+/* ---------- Storeys ---------- */
 function setFloor(id) {
   if (!P.floors.some(f => f.id === id)) return;
   UI.floor = id; if (UI.overlay === id) UI.overlay = null;

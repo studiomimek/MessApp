@@ -1,17 +1,17 @@
-/* MessApp – Eingabe: Stift, Finger, Maus
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – input: pen, finger, mouse
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   13  Eingabe: Stift, Finger, Maus
+   13  Input: pen, finger, mouse
    ========================================================= */
 const ptrs = new Map(), ptrType = new Map();
 let G = null, penSeen = false, noteFlushT = null;
-// Notiz-Striche: Speichern und volle Neuzeichnung erst nach einer kurzen Schreibpause (flüssige Handschrift)
+// Note strokes: save and fully redraw only after a short pause in writing (smooth handwriting)
 function flushNotes() {
   if (!noteFlushT) return;
   clearTimeout(noteFlushT);
-  if (TOOLSTATE && TOOLSTATE.kind === 'note') { noteFlushT = setTimeout(flushNotes, 400); return; }   // schreibt gerade weiter
+  if (TOOLSTATE && TOOLSTATE.kind === 'note') { noteFlushT = setTimeout(flushNotes, 400); return; }   // still writing
   noteFlushT = null; commit(); renderActbar(); draw();
 }
 const cpos = e => { const rc = cv.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
@@ -20,7 +20,7 @@ const snapStep = () => curT().s > 140 ? 0.05 : 0.1;
 const snapOn = () => P.settings.snap !== false;
 const snapV = v => Math.round(v / snapStep()) * snapStep();
 const snapPt = w => snapOn() ? (ghostSnapPt(w) || [snapV(w[0]), snapV(w[1])]) : w;
-// Notiz unter dem Finger (oberste zuerst)
+// Note under the finger (topmost first)
 function noteAt(p) {
   const ns = floorNotes();
   for (let k = ns.length - 1; k >= 0; k--) {
@@ -34,30 +34,30 @@ function noteAt(p) {
 }
 function hitPlan(p) {
   const rh = rotHandle(); if (rh && dist(p, rh.p) < 22) return {room: rh.room, kind: 'rot', what: rh.what, id: rh.id};
-  const ph = photoHitPlan(p); if (ph) return ph;   // [Fotos] Fotos liegen über den Räumen
+  const ph = photoHitPlan(p); if (ph) return ph;   // [Photos] photos lie above the rooms
   const order = planRooms().sort((a, b) => (b.id === UI.room) - (a.id === UI.room));
   let inside = null;
   for (const r of order) {
     const sol = solveRoom(r), S = sol.pts.map(w2s), n = S.length, cur = r.id === UI.room;
     if (cur) for (let i = 0; i < n; i++) if (dist(S[i], p) < 20) return {room: r.id, kind: 'corner', i};
-    // Fenster und Türen vor Gauben: ein Fenster in oder neben der Gaube bleibt antippbar
+    // Windows and doors before dormers: a window in or next to the dormer stays tappable
     let dorm = null;
     for (const o of r.openings) {
       const sp = openingSpan(r, o), A = w2s(sp.g.at(sp.s0)), B = w2s(sp.g.at(sp.s1)), C = lerp(A, B, .5);
       const inw = sv2(mul(sp.g.n, -1));
-      if (o.type === 'roofwin') { if (roofWinHit(r, o, p)) return {room: r.id, kind: 'opening', id: o.id}; continue; }   // Dachfenster: in der Dachfläche
+      if (o.type === 'roofwin') { if (roofWinHit(r, o, p)) return {room: r.id, kind: 'opening', id: o.id}; continue; }   // Roof windows: in the roof plane
       if (o.type !== 'dormer') { if (segDist(p, A, B).d < 14 || dist(p, [C[0] + inw[0] * 18, C[1] + inw[1] * 18]) < 16) return {room: r.id, kind: 'opening', id: o.id}; }
       else if (!dorm && (segDist(p, A, B).d < 10 || segDist(p, w2s(add(sp.g.at(sp.s0 + sp.w / 2), mul(sp.g.n, -0.5))), C).d < 14)) dorm = {room: r.id, kind: 'opening', id: o.id};
     }
     if (dorm) return dorm;
     for (const s of r.sections) { const ln = sectionLine(r, s); if (ln && segDist(p, w2s(ln.S), w2s(ln.E)).d < 12) return {room: r.id, kind: 'section', id: s.id}; }
-    const ph2 = partHit(r, p); if (ph2) return ph2;   // Einbauten (parts.js)
+    const ph2 = partHit(r, p); if (ph2) return ph2;   // Built-ins (parts.js)
     const bh = beamHit(r, p); if (bh) return bh;
     for (const d of r.diags) if (d.a < n && d.b < n && segDist(p, S[d.a], S[d.b]).d < 12) return {room: r.id, kind: 'diag', id: d.id};
     let bw = -1, bd = 1e9, lbl = false;
     for (let i = 0; i < n; i++) {
       const d = segDist(p, S[i], S[(i + 1) % n]).d;
-      // Wandmaß-Beschriftung liegt innen neben der Wand
+      // Wall dimension label lies inside next to the wall
       const a = sol.pts[i], b = sol.pts[(i + 1) % n], q = sv2(mul(outN(norm(sub(b, a))), -1)), m = lerp(S[i], S[(i + 1) % n], freeSpot(r, i, sol.lens[i]));
       const dl = dist(p, [m[0] + q[0] * 17, m[1] + q[1] * 17]);
       const dd = Math.min(d, dl < 22 ? 0 : 1e9);
@@ -70,10 +70,10 @@ function hitPlan(p) {
   if (nt) return {kind: 'note', id: nt.id};
   return inside;
 }
-// Pfette im Grundriss: Kanten (strichpunktiert) oder Fläche des Streifens
+// Purlin in the plan: edges (dash-dotted) or area of the strip
 function beamHit(r, p) {
   if (!(r.beams || []).length) return null;
-  const kh = kehlHit(r, p); if (kh) return kh;   // Balken quer (kehl.js)
+  const kh = kehlHit(r, p); if (kh) return kh;   // Cross beams (kehl.js)
   const rf = roomRoof(r), w = s2w(p);
   for (const st of rf.strips) {
     for (const dd of [st.d0, st.d1]) {
@@ -85,7 +85,7 @@ function beamHit(r, p) {
   }
   return null;
 }
-// Ist das getroffene Element schon gewählt? Nur dann lässt es sich ziehen (erst antippen, dann ziehen).
+// Is the element hit already selected? Only then can it be dragged (tap first, then drag).
 function hitIsSelected(h) {
   const s = UI.sel;
   if (h.kind === 'note') return UI.note === h.id;
@@ -97,7 +97,7 @@ function hitIsSelected(h) {
   if (h.kind === 'room') return s.kind === 'room';
   return s.kind === h.kind && s.id === h.id;
 }
-// Drehgriff am gewählten Raum bzw. Schnitt
+// Rotation handle on the selected room or section
 function rotHandle() {
   if (UI.view !== 'plan' || UI.tool !== 'select' || !UI.sel) return null;
   const r = roomById(UI.room); if (!r || r.hidden || r.floor !== UI.floor) return null;
@@ -132,7 +132,7 @@ function nearestCorner(p, maxPx, roomId) {
 
 cv.addEventListener('pointerdown', e => {
   e.preventDefault();
-  // Stift hat Vorrang: Handballen und Finger, die beim Schreiben aufliegen, brechen keinen Strich ab
+  // The pen has priority: palm and fingers resting on the screen while writing do not break a stroke
   if (e.pointerType === 'touch' && [...ptrType.values()].includes('pen')) return;
   if (e.pointerType === 'pen' && [...ptrType.values()].some(t => t !== 'pen')) {
     [...ptrType.keys()].forEach(id => { if (ptrType.get(id) !== 'pen') { ptrs.delete(id); ptrType.delete(id); } });
@@ -160,18 +160,18 @@ cv.addEventListener('pointerdown', e => {
   const sec = UI.view.startsWith('sec:');
   if (sec) G.sh = secHandles.reduce((best, h) => { const d = dist([h.x, h.y], p); return d < 24 && (!best || d < dist([best.x, best.y], p)) ? h : best; }, null);
   const fingerPans = e.pointerType === 'touch' && penSeen;
-  if (UI.tool === 'select' && !sec && UI.view === 'plan') {   // Rahmen: lange drücken (Finger) oder mit dem Stift auf leerer Fläche ziehen
+  if (UI.tool === 'select' && !sec && UI.view === 'plan') {   // Marquee: long press (finger) or drag with the pen on an empty area
     G.msel = mselHit(p);
     if (!G.msel) { const p0 = p; G.lp = setTimeout(() => { if (G && G.kind === 'press' && !G.moved && ptrs.size === 1) { G = {kind: 'fence', a: s2w(p0), b: s2w(p0), moved: true}; draw(); } }, 420); }
   }
-  if (UI.tool === 'select') { if (sec) { const nt = noteAt(p); G.hit = (typeof photoHitSection === 'function' && photoHitSection(p)) || (nt ? {kind: 'note', id: nt.id} : null); } else G.hit = hitPlan(p); }   // [Fotos] Fotos im Schnitt
+  if (UI.tool === 'select') { if (sec) { const nt = noteAt(p); G.hit = (typeof photoHitSection === 'function' && photoHitSection(p)) || (nt ? {kind: 'note', id: nt.id} : null); } else G.hit = hitPlan(p); }   // [Photos] photos in the section
   else if (UI.tool === 'movefloor' && !sec && e.button === 0) {
     G = {kind: 'dragFloor', p0: p, w0: s2w(p), moved: false,
       rooms: P.rooms.filter(r => r.floor === UI.floor && !r.dock).map(r => { rebaseSketch(r); return {r, base: r.sketch.map(q => q.slice())}; }),
       notes: floorNotes().map(nt => ({nt, base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())})),
-      photos: floorPhotos().filter(ph => !ph.room || !roomById(ph.room)).map(ph => ({ph, base: photoCenter(ph).slice()}))};   // [Fotos] lose Fotos wandern mit
+      photos: floorPhotos().filter(ph => !ph.room || !roomById(ph.room)).map(ph => ({ph, base: photoCenter(ph).slice()}))};   // [Photos] loose photos move along
   }
-  else if (UI.tool === 'note' && UI.noteMode === 'text') { /* Tippen legt Text an (onTap) */ }
+  else if (UI.tool === 'note' && UI.noteMode === 'text') { /* Tapping creates a text (onTap) */ }
   else if (UI.tool === 'note' && UI.noteMode === 'box' && !fingerPans && e.button === 0) {
     const bb = notesSelBox();
     if (bb && p[0] > bb[0] - 12 && p[0] < bb[2] + 12 && p[1] > bb[1] - 12 && p[1] < bb[3] + 12) G = {kind: 'dragNotes', p0: p, w0: s2w(p), list: notesBase(UI.notesSel)};
@@ -208,13 +208,13 @@ cv.addEventListener('pointermove', e => {
     G.rooms.forEach(x => { x.r.sketch = x.base.map(q => add(q, d)); solveCache.delete(x.r.id); });
     P.rooms.filter(r => r.floor === UI.floor && r.dock).forEach(r => solveCache.delete(r.id));
     G.notes.forEach(x => { if (x.nt.type === 'text') x.nt.p = add(x.base, d); else x.nt.pts = x.base.map(q => add(q, d)); });
-    (G.photos || []).forEach(x => setPhotoCenter(x.ph, add(x.base, d)));   // [Fotos]
+    (G.photos || []).forEach(x => setPhotoCenter(x.ph, add(x.base, d)));   // [Photos]
     draw(); return;
   }
   if (G.kind === 'tool') {
     const w = s2w(p);
     if (TOOLSTATE.kind === 'stroke' || TOOLSTATE.kind === 'note') {
-      // alle Zwischenpunkte des Stifts (iPad liefert sie gebündelt), nur das neue Stück auf die Strich-Ebene zeichnen
+      // all intermediate points of the pen (the iPad delivers them in batches), draw only the new piece on the stroke layer
       const rc = cv.getBoundingClientRect(), evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
       const qs = (evs.length ? evs : [e]).map(ev => [ev.clientX - rc.left, ev.clientY - rc.top]);
       const note = TOOLSTATE.kind === 'note', col = note ? '#2b4c7e' : '#1c6fd1', lw = note ? 2.2 : 2.5;
@@ -239,7 +239,7 @@ cv.addEventListener('pointermove', e => {
     if (UI.view === 'plan' && G.msel) { G = startMultiDrag(G.p0); }
     else if (UI.view === 'plan' && UI.tool === 'select' && G.type === 'pen' && !sel && !(h && h.kind === 'photo')) G = {kind: 'fence', a: s2w(G.p0), b: s2w(G.p0), moved: true};
     else if (UI.view === 'plan') {
-      if (UI.tool === 'select' && h && h.kind === 'photo') G = startPhotoDrag(h, G.p0);   // [Fotos] erst wählen, dann ziehen
+      if (UI.tool === 'select' && h && h.kind === 'photo') G = startPhotoDrag(h, G.p0);   // [Photos] select first, then drag
       else if (sel && h.kind === 'rot') {
         const r = roomById(h.room);
         if (h.what === 'room') {
@@ -266,7 +266,7 @@ cv.addEventListener('pointermove', e => {
       else if (sel && h.kind === 'beam') {
         const r = roomById(h.room), bm = r.beams.find(x => x.id === h.id);
         if (mv(bm.x) != null) { toast('Abstand ' + (isCross(bm) ? 'des Balkens' : 'der Pfette') + ' ist gemessen. Zum Verschieben den Wert löschen.'); pan(); }
-        else if (isCross(bm)) G = {kind: 'dragBeam', room: r.id, id: bm.id, w0: s2w(G.p0), x0: kehlVals(bm).x, inw: mul(wallGeom(r, bm.wall).d, bm.ref === 'b' ? -1 : 1), cross: true};   // längs der Wand
+        else if (isCross(bm)) G = {kind: 'dragBeam', room: r.id, id: bm.id, w0: s2w(G.p0), x0: kehlVals(bm).x, inw: mul(wallGeom(r, bm.wall).d, bm.ref === 'b' ? -1 : 1), cross: true};   // along the wall
         else G = {kind: 'dragBeam', room: r.id, id: bm.id, w0: s2w(G.p0), x0: beamVals(bm).x, inw: wallFrame(r, bm.wall).inw};
       }
       else if (sel && h.kind === 'wall') {
@@ -285,7 +285,7 @@ cv.addEventListener('pointermove', e => {
       else pan();
     } else if (UI.view === '3d') G = {kind: 'orbit', p0: G.p0, yaw0: CAM.yaw, pitch0: CAM.pitch};
     else if (G.sh) G = {kind: 'dragSec', h: G.sh, p0: G.p0};
-    else if (h && h.kind === 'photo' && typeof startPhotoDrag === 'function') G = startPhotoDrag(h, G.p0);   // [Fotos] im Schnitt
+    else if (h && h.kind === 'photo' && typeof startPhotoDrag === 'function') G = startPhotoDrag(h, G.p0);   // [Photos] in the section
     else if (sel && h.kind === 'note') { const nt = P.notes.find(x => x.id === h.id); G = {kind: 'dragNote', nt, w0: s2w(G.p0), base: nt.type === 'text' ? nt.p.slice() : nt.pts.map(q => q.slice())}; }
     else { const T = SV[UI.view.slice(4)]; G = {kind: 'panSec', p0: G.p0, T0: T ? {...T} : null}; }
   }
@@ -308,7 +308,7 @@ cv.addEventListener('pointermove', e => {
     draw();
   }
   else if (G.kind === 'dragWall') dragWall(p);
-  else if (G.kind === 'dragPhoto') photoDragMove(p);   // [Fotos]
+  else if (G.kind === 'dragPhoto') photoDragMove(p);   // [Photos]
   else if (G.kind === 'dragDock') {
     const r = roomById(G.room); let e = G.e0 + dot(sub(s2w(p), G.w0), G.dp);
     if (snapOn()) e = Math.round(e / 0.05) * 0.05;
@@ -317,7 +317,7 @@ cv.addEventListener('pointermove', e => {
   else if (G.kind === 'dragOpening') {
     const r = roomById(G.room), o = r.openings.find(x => x.id === G.id), sp = openingSpan(r, o);
     let s = dot(sub(s2w(p), sp.g.a), sp.g.d) + G.off;
-    if (snapOn()) s = sp.w / 2 + Math.round((s - sp.w / 2) / 0.05) * 0.05;   // Abstand zur Ecke in 5-cm-Schritten
+    if (snapOn()) s = sp.w / 2 + Math.round((s - sp.w / 2) / 0.05) * 0.05;   // Distance to the corner in 5 cm steps
     o.pos = {t: clamp(s / sp.g.L, Math.min(.5, sp.w / 2 / sp.g.L), Math.max(.5, 1 - sp.w / 2 / sp.g.L))}; draw();
   }
   else if (G.kind === 'dragSection') {
@@ -342,7 +342,7 @@ cv.addEventListener('pointermove', e => {
 }, {passive: false});
 function endPointer(e, cancel) {
   const p = cpos(e);
-  if (!ptrs.has(e.pointerId)) return;   // nicht verfolgter Zeiger (z. B. Handballen beim Schreiben)
+  if (!ptrs.has(e.pointerId)) return;   // untracked pointer (e.g. palm while writing)
   ptrs.delete(e.pointerId); ptrType.delete(e.pointerId);
   ghostMark = null;
   if (!G) return;
@@ -350,7 +350,7 @@ function endPointer(e, cancel) {
   const g = G; G = null;
   if (g.lp) clearTimeout(g.lp);
   if (g.kind === 'fence') { if (!cancel) finishFence(g); draw(); return; }
-  if (g.kind === 'tool') { if (cancel && !(TOOLSTATE && TOOLSTATE.kind === 'note')) { TOOLSTATE = null; draw(); } else finishTool(); return; }   // abgebrochener Notiz-Strich bleibt
+  if (g.kind === 'tool') { if (cancel && !(TOOLSTATE && TOOLSTATE.kind === 'note')) { TOOLSTATE = null; draw(); } else finishTool(); return; }   // an aborted note stroke is kept
   if (g.kind === 'erase') { if (g.erased) commit(); TOOLSTATE = null; draw(); return; }
   if (g.kind === 'dragFloor') { if (g.moved) { commit(); renderAll(); } return; }
   if (g.kind === 'press' && !g.moved && !cancel) { onTap(g.p0, g.hit); return; }
@@ -385,8 +385,8 @@ function pinch() {
   }
   draw();
 }
-// Ecke ziehen: nur diese Ecke bewegt sich, alle anderen bleiben liegen.
-// Gemessene Wände und Diagonalen an der Ecke behalten ihre Länge, eingegebene Winkel der Nachbarecken bleiben.
+// Dragging a corner: only this corner moves, all others stay where they are.
+// Measured walls and diagonals at the corner keep their length, entered angles of the neighbouring corners are kept.
 function vertexLoci(r, i) {
   const S = r.sketch, n = S.length, out = [], pv = (i - 1 + n) % n, nx = (i + 1) % n;
   const m1 = mv(r.walls[pv].len), m2 = mv(r.walls[i].len);
@@ -405,7 +405,7 @@ function projLocus(L, w) {
 function locusX(A, B) {
   if (A.t === 'l' && B.t === 'l') { const x = lineX(A.p, A.d, B.p, B.d); return x ? [x] : []; }
   if (A.t === 'l') return locusX(B, A);
-  if (B.t === 'l') {                       // Kreis–Gerade
+  if (B.t === 'l') {                       // Circle–line
     const f = sub(B.p, A.c), b = dot(f, B.d), c = dot(f, f) - A.R * A.R, D = b * b - c;
     if (D < 0) return [];
     const r0 = Math.sqrt(D); return [add(B.p, mul(B.d, -b - r0)), add(B.p, mul(B.d, -b + r0))];
@@ -418,7 +418,7 @@ function startVertexDrag(r, i) {
   rebaseSketch(r);
   const n = r.sketch.length, idx = [(i - 1 + n) % n, i, (i + 1) % n];
   const modes = idx.map(j => r.corners[j].mode);
-  idx.forEach(j => { if (r.corners[j].mode === 'auto') r.corners[j].mode = 'free'; });   // während des Ziehens nichts einrasten lassen
+  idx.forEach(j => { if (r.corners[j].mode === 'auto') r.corners[j].mode = 'free'; });   // don't snap anything while dragging
   const loci = vertexLoci(r, i);
   if (loci.length >= 2) toast('Ecke ' + letter(i) + ' hängt an ' + loci.slice(0, 2).map(l => l.why).join(' und ') + ' (gemessen bzw. fest). Sie kann nur dorthin, wo beide passen.');
   else if (loci.length === 1) toast(loci[0].why + ' ist gemessen bzw. fest – Ecke ' + letter(i) + ' bewegt sich nur so, dass das passt.');
@@ -430,7 +430,7 @@ function endVertexDrag(g) {
   g.idx.forEach((j, k) => {
     if (g.modes[k] !== 'auto') return;
     const ts = wrapPi(vang(sub(S[(j + 1) % n], S[j])) - vang(sub(S[j], S[(j - 1 + n) % n]))), dv = Math.abs(ts - Math.round(ts / Q) * Q);
-    r.corners[j].mode = dv < 0.05 * DEG || dv > 3 * DEG ? 'auto' : 'free';   // knapp neben 90°/45°: Ecke bleibt frei, damit nichts nachrutscht
+    r.corners[j].mode = dv < 0.05 * DEG || dv > 3 * DEG ? 'auto' : 'free';   // just off 90°/45°: the corner stays free so nothing slides afterwards
   });
   solveCache.delete(r.id);
 }
@@ -442,7 +442,7 @@ function dragVertex(p) {
     const gs = ghostSnapPt(w);
     if (gs) w = gs;
     else {
-      // Winkel an den Nachbarecken in 45°-Schritten (bezogen auf die jeweils andere Wand)
+      // Angles at the neighbouring corners in 45° steps (relative to the other wall in each case)
       const dIn = norm(sub(pv, S[(i - 2 + n) % n])), dOut = norm(sub(S[(i + 2) % n], nx));
       const relLine = (from, ref, sign) => {
         const v = sub(w, from); if (vlen(v) < 1e-6) return null;
@@ -469,7 +469,7 @@ function dragVertex(p) {
   G.lbl = {p: S[i], t: wallName(r, (i - 1 + n) % n) + ' ' + fmt(dist(pv, S[i]), 2) + ' · ' + wallName(r, i) + ' ' + fmt(dist(S[i], nx), 2)};
   solveCache.delete(r.id); draw();
 }
-// Fang auf das halbtransparent eingeblendete Geschoss: Ecken, sonst Wände (Treffer wird kurz markiert)
+// Snap to the semi-transparent storey shown underneath: corners, otherwise walls (the hit is briefly marked)
 let ghostMark = null;
 function ghostOn() { return !!UI.overlay && snapOn() && P.settings.snapGhost !== false; }
 function ghostGeo() {
@@ -487,7 +487,7 @@ function ghostSnapPt(w, px) {
   if (best) ghostMark = best.slice();
   return best;
 }
-// Verschiebung d so anpassen, dass eine bewegte Ecke auf einer Ecke (sonst Wand) des eingeblendeten Geschosses landet
+// Adjust the offset d so that a moved corner lands on a corner (otherwise a wall) of the storey shown underneath
 function ghostSnapMove(base, d) {
   if (!ghostOn()) return null;
   const tol = 20 / V.s, geo = ghostGeo(), G2 = geo.flat();
@@ -500,7 +500,7 @@ function ghostSnapMove(base, d) {
   if (mk) ghostMark = mk.slice();
   return best;
 }
-// Schnitt bearbeiten: Werte des gewählten Bauteils an den Kreisen ziehen (setzt Schätzwerte, Messwerte bleiben)
+// Editing a section: drag the values of the selected element at the circles (sets estimates, measured values stay)
 function dragSec(p) {
   const f = findSection(UI.view.slice(4)); if (!f) return;
   const {r} = f, T = SV[f.s.id], h = G.h; if (!T) return;
@@ -518,13 +518,13 @@ function dragSec(p) {
   else if (h.kind === 'a' || h.kind === 'ga') {
     const dd = dOf(t) - h.d0; if (dd < 0.02) return;
     const v0 = Math.atan2(z - h.z0, dd) / DEG, flat = h.kind === 'ga' || !!h.kink;
-    const v = clamp(snapA(v0), h.kink ? -60 : flat ? 0 : 3, 85);   // nach einem Knick auch fallend
+    const v = clamp(snapA(v0), h.kink ? -60 : flat ? 0 : 3, 85);   // after a kink also falling
     if (h.kink) h.kink.aE = v;
     else if (h.kind === 'a') ensureRoof(r, h.wall).aE = v;
     else if (o) o.gaE = v;
     txt = (h.kind === 'ga' && !h.kink ? 'Gaubendach ≈' : 'Neigung ≈') + fmtA(v) + '°';
   }
-  else if (h.kind === 'bk') { const bm = h.bm; bm.zE = clamp(snapL(z), 0.3, 12); txt = beamName(r, bm) + ' UK ≈' + fmtM(bm.zE); }   // Balken quer: Unterkante
+  else if (h.kind === 'bk') { const bm = h.bm; bm.zE = clamp(snapL(z), 0.3, 12); txt = beamName(r, bm) + ' UK ≈' + fmtM(bm.zE); }   // Cross beam: underside
   else if (h.kind === 'bm' || h.kind === 'bb') {
     const bm = h.bm, z0w = (T.oy - G.p0[1]) / T.s, t0w = (G.p0[0] - T.ox) / T.s, dd = Math.abs(h.wa.k) > 0.05 ? dOf(t) - dOf(t0w) : 0;
     if (h.kind === 'bm') {
@@ -535,7 +535,7 @@ function dragSec(p) {
   }
   G.lbl = txt; G.lp = p; draw();
 }
-// Raum um seinen Schwerpunkt drehen (Fang: 15°-Schritte, sonst 1°)
+// Rotate the room about its centroid (snap: 15° steps, otherwise 1°)
 function rotRoomDrag(p) {
   const r = roomById(G.room); if (!r) return;
   let a = wrapPi(vang(sub(s2w(p), G.c)) - G.a0) / DEG;
@@ -544,7 +544,7 @@ function rotRoomDrag(p) {
   solveCache.delete(r.id); P.rooms.filter(c => c.dock).forEach(c => solveCache.delete(c.id));
   G.lbl = {p: G.c, t: 'Drehung ' + fmt(a, Number.isInteger(a) ? 0 : 1) + '°'}; draw();
 }
-// Schnittlinie um ihren Startpunkt drehen; rastet bei 90°/45° zur Startwand und senkrecht zu jeder anderen Wand ein
+// Rotate the section line about its start point; snaps at 90°/45° to the start wall and perpendicular to any other wall
 function rotSectionDrag(p) {
   const r = roomById(G.room), s = r && r.sections.find(x => x.id === G.id); if (!s) return;
   const ln = sectionLine(r, s), g = ln ? ln.g : wallGeom(r, s.wall), S = ln ? ln.S : g.at(g.L / 2);
@@ -553,7 +553,7 @@ function rotSectionDrag(p) {
   let txt = '';
   if (snapOn()) {
     const cand = [[90, ''], [45, ''], [135, '']];
-    const a0 = s.ang;   // nur Wände, die der Schnitt mit diesem Winkel auch trifft
+    const a0 = s.ang;   // only walls that the section also hits at this angle
     r.walls.forEach((w, j) => { if (j === s.wall) return; const gj = wallGeom(r, j); let a = wrapPi(vang(gj.n) - vang(g.d)) / DEG; if (!(a > 3 && a < 177)) return; s.ang = a; const l2 = sectionLine(r, s); if (l2 && l2.wallEnd === j) cand.push([a, ' · senkrecht zu Wand ' + wallName(r, j)]); });
     s.ang = a0;
     const best = cand.reduce((m, c) => Math.abs(c[0] - rel) < Math.abs(m[0] - rel) ? c : m);
@@ -570,7 +570,7 @@ function snapCorner(w) {
   if (Math.abs(wrapPi(a - sn)) < 8 * DEG) { const L = snapV(dist(w, last)); w = add(last, [Math.cos(sn) * L, Math.sin(sn) * L]); }
   return w;
 }
-// Schnittlinie beim Ziehen: mit Fang senkrecht (oder 45°) zur getroffenen Wand und Lage in 5-cm-Schritten
+// Section line while dragging: with snap perpendicular (or 45°) to the wall hit and position in 5 cm steps
 function snapSectionEnd(a, w) {
   if (!snapOn()) return w;
   const r = planRooms().find(x => pointInPoly(lerp(a, w, .5), solveRoom(x).pts)) || roomById(UI.room);
@@ -587,7 +587,7 @@ function snapSectionAngle(rel) {
   const s45 = Math.round(rel / 45) * 45;
   return (Math.abs(rel - s45) < 12 && s45 > 0 && s45 < 180) ? s45 : Math.round(rel);
 }
-// Wand, von der aus ein Schnitt startet (die dem Startpunkt nächste gekreuzte Wand)
+// Wall from which a section starts (the crossed wall nearest to the start point)
 function sectionHit(r, a, b) {
   const sol = solveRoom(r), n = sol.pts.length, d = norm(sub(b, a));
   let best = null;
@@ -606,7 +606,7 @@ function dragWall(p) {
   const r = roomById(G.room), B = G.base, n = B.length, i = G.i, j = (i + 1) % n;
   const a = B[i], b = B[j], d = norm(sub(b, a)), nn = outN(d);
   let off = dot(sub(s2w(p), G.w0), nn), snapped = false;
-  if (ghostOn()) {   // Wand auf eine parallele Wand oder Ecke des eingeblendeten Geschosses legen
+  if (ghostOn()) {   // Put a wall onto a parallel wall or corner of the storey shown underneath
     let bd = 16 / V.s, best = null, mk = null;
     ghostGeo().forEach(pts => pts.forEach((q, k) => {
       const q2 = pts[(k + 1) % pts.length], dq = norm(sub(q2, q));
@@ -631,7 +631,7 @@ function textHit(nt, p) {
   const w = Math.max(...lines.map(l => ctx.measureText(l).width)), h = lines.length * (sz + 4);
   return p[0] >= q[0] - 6 && p[0] <= q[0] + w + 6 && p[1] >= q[1] - 6 && p[1] <= q[1] + h + 6;
 }
-// neue Notiz gehört zum Geschoss, im Schnitt zusätzlich zum Schnitt (Koordinaten im Schnittbild)
+// a new note belongs to the storey, in a section additionally to the section (coordinates in the section view)
 const noteBase = () => UI.view.startsWith('sec:') ? {floor: UI.floor, sec: UI.view.slice(4)} : {floor: UI.floor};
 async function textNoteAt(p) {
   const hit = floorNotes().find(nt => nt.type === 'text' && textHit(nt, p));
@@ -649,7 +649,7 @@ function eraseAt(p) {
     const S = nt.pts.map(w2s); for (let k = 0; k < S.length - 1; k++) if (segDist(p, S[k], S[k + 1]).d < 12) return false; return S.length !== 1 || dist(S[0], p) > 12; });
   if (P.notes.length !== before) { if (G) G.erased = true; draw(); }
 }
-// Mehrere Notizen: Auswahlrechteck (Bildschirm-Rahmen der gewählten) und Ausgangslage zum Verschieben
+// Several notes: selection rectangle (screen frame of the selected ones) and initial position for moving
 function noteBox(nt) {
   if (nt.type === 'text') {
     const q = w2s(nt.p), sz = nt.size || 15, lines = String(nt.text || '').split('\n');
@@ -689,7 +689,7 @@ function finishTool() {
     if (T.pts.length < 5) { draw(); return; }
     let sk = straighten(T.pts, 14 / V.s, 28 / V.s);
     if (!sk || Math.abs(polyArea(sk)) < 0.5) { toast('Kein Raum erkannt: Umriss geschlossen und mit deutlichen Ecken zeichnen'); draw(); return; }
-    if (ghostOn()) sk = sk.map(q => ghostSnapPt(q, 24) || q);   // Ecken auf das eingeblendete Geschoss
+    if (ghostOn()) sk = sk.map(q => ghostSnapPt(q, 24) || q);   // Corners onto the storey shown underneath
     addRoom(sk); return;
   }
   if (T.kind === 'rect' && T.b) {
@@ -702,11 +702,11 @@ function finishTool() {
   if (T.kind === 'nbox') { finishNoteBox(T); return; }
   if (T.kind === 'note') {
     const R = q => [Math.round(q[0] * 10000) / 10000, Math.round(q[1] * 10000) / 10000];
-    let pts = T.pts.length < 2 ? [T.pts[0], add(T.pts[0], [0.6 / curT().s, 0])] : rdp(T.pts, 0.6 / curT().s);   // kurzer Tupfer (i-Punkt) bleibt als Punkt
+    let pts = T.pts.length < 2 ? [T.pts[0], add(T.pts[0], [0.6 / curT().s, 0])] : rdp(T.pts, 0.6 / curT().s);   // a short dab (dot on an i) stays as a dot
     pts = pts.map(R); if (pts.length < 2) pts.push(add(pts[0], [0.0005, 0]));
     P.notes.push(Object.assign({id: uid()}, noteBase(), {pts}));
     if (noteFlushT) clearTimeout(noteFlushT);
-    noteFlushT = setTimeout(flushNotes, 650);   // Strich bleibt bis dahin auf der Strich-Ebene stehen
+    noteFlushT = setTimeout(flushNotes, 650);   // the stroke stays on the stroke layer until then
     return;
   }
   draw();
@@ -724,7 +724,7 @@ function finishSection(a, b) {
   addSection(r, hit.j, t, snapSectionAngle(hit.rel));
 }
 function onTap(p, hit) {
-  if (UI.view === '3d') { tap3D(p); return; }   // Bauteil wählen (edit_3d.js)
+  if (UI.view === '3d') { tap3D(p); return; }   // Select an element (edit_3d.js)
   if (UI.view === 'plan') {
     const t = UI.tool;
     if (t === 'select') return tapSelect(hit, p);
@@ -745,7 +745,7 @@ function onTap(p, hit) {
       if (!w) { toast('Bitte direkt auf eine Wand tippen'); return; }
       UI.room = w.r.id; addOpening(w.r, t, w.i, clamp(w.t, 0.05, 0.95)); return;
     }
-    if (t === 'part' && (UI.partKind || 'wall') === 'wall') { pwallTap(p); return; }   // Wand als Linienzug (parts.js)
+    if (t === 'part' && (UI.partKind || 'wall') === 'wall') { pwallTap(p); return; }   // Wall as polyline (parts.js)
     if (t === 'part') {
       const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
       if (!r) { toast('In den Raum tippen, wo die Wand, Stütze, Schräge oder Bodenöffnung liegt'); return; }
@@ -754,7 +754,7 @@ function onTap(p, hit) {
     if (t === 'beam') {
       const w = s2w(p), r = planRooms().find(x => pointInPoly(w, solveRoom(x).pts));
       if (!r) { toast(UI.beamKind === 'kb' ? 'In den Raum tippen, wo der Balken liegt' : 'In den Raum tippen, neben die Wand, zu der die Pfette parallel läuft'); return; }
-      if (UI.beamKind === 'kb') { addKehlAt(r, w); return; }   // Kehlbalken quer zur Wand (kehl.js)
+      if (UI.beamKind === 'kb') { addKehlAt(r, w); return; }   // Collar beam across the wall (kehl.js)
       const pts = solveRoom(r).pts, n = pts.length; let best = null;
       pts.forEach((a, i) => { const sd = segDist(w, a, pts[(i + 1) % n]); if (!best || sd.d < best.d) best = {i, d: sd.d}; });
       const fr = wallFrame(r, best.i), x = Math.max(0, dot(w, fr.inw) - fr.c);
@@ -779,7 +779,7 @@ function onTap(p, hit) {
   }
   if (UI.view.startsWith('sec:')) {
     const f = findSection(UI.view.slice(4)); if (!f) return;
-    if (UI.tool === 'select' && typeof photoTapSection === 'function' && photoTapSection(p)) return;   // [Fotos] Fotos im Schnitt
+    if (UI.tool === 'select' && typeof photoTapSection === 'function' && photoTapSection(p)) return;   // [Photos] photos in the section
     if (UI.tool === 'note') { if (UI.noteMode === 'text') textNoteAt(p); return; }
     if (['door', 'window', 'dormer', 'beam'].includes(UI.tool)) { secCreate(f.r, f.s, UI.tool, p); return; }
     const tg = secTargets.find(t => Math.abs(p[0] - t.x) < t.w / 2 + 6 && Math.abs(p[1] - t.y) < t.h / 2 + 6);
@@ -798,13 +798,13 @@ function onTap(p, hit) {
     renderAll();
   }
 }
-/* ---------- Mehrfachauswahl im Grundriss (Rahmen): mehrere Ecken zusammen verschieben ---------- */
+/* ---------- Multiple selection in the plan (marquee): move several corners together ---------- */
 const mselPts = () => UI.msel.map(m => { const r = roomById(m.room); return r ? solveRoom(r).pts[m.i] : null; }).filter(Boolean);
 function mselBox() {
   const q = mselPts().map(w2s); if (!q.length) return null;
   return [Math.min(...q.map(v => v[0])), Math.min(...q.map(v => v[1])), Math.max(...q.map(v => v[0])), Math.max(...q.map(v => v[1]))];
 }
-function mselHit(p) {   // Finger auf einer gewählten Ecke oder im Rahmen der Auswahl
+function mselHit(p) {   // Finger on a selected corner or inside the selection frame
   if (!UI.msel.length) return false;
   if (mselPts().some(q => dist(w2s(q), p) < 22)) return true;
   const b = mselBox(); return !!b && p[0] > b[0] - 14 && p[0] < b[2] + 14 && p[1] > b[1] - 14 && p[1] < b[3] + 14;
@@ -842,11 +842,11 @@ function dragMulti(p) {
     const n = base.length, S = base.map(q => q.slice()), on = i => idx.includes(((i % n) + n) % n);
     idx.forEach(i => { S[i] = add(base[i], d); });
     if (idx.length < n) {
-      // zusammenhängende Läufe gewählter Ecken: Endecken gleiten auf der Nachbarwand (wie Wand parallel verschieben)
+      // connected runs of selected corners: end corners slide along the neighbouring wall (like moving a wall in parallel)
       idx.forEach(i => {
         const prevSel = on(i - 1), nextSel = on(i + 1);
-        if (prevSel === nextSel) return;   // Mitte eines Laufs oder einzelne Ecke: nur verschieben
-        const j = prevSel ? (i - 1 + n) % n : (i + 1) % n, k = prevSel ? (i + 1) % n : (i - 1 + n) % n;   // j: Nachbar im Lauf, k: fester Nachbar
+        if (prevSel === nextSel) return;   // middle of a run or a single corner: just move
+        const j = prevSel ? (i - 1 + n) % n : (i + 1) % n, k = prevSel ? (i + 1) % n : (i - 1 + n) % n;   // j: neighbour in the run, k: fixed neighbour
         const dr = norm(sub(base[i], base[j])), dk = norm(sub(base[i], base[k]));
         if (Math.abs(cross(dr, dk)) > 0.1) { const x = lineX(add(base[i], d), dr, base[k], dk); if (x) S[i] = x; }
       });
@@ -856,11 +856,11 @@ function dragMulti(p) {
   G.lbl = {p: add(G.w0, d), t: fmt(Math.hypot(d[0], d[1]), 2) + ' m'};
   draw();
 }
-// Im Schnitt anlegen: Tür/Fenster/Gaube an der linken oder rechten Wand (dort, wo der Schnitt sie trifft), Pfette an der angetippten Stelle
+// Create in the section: door/window/dormer on the left or right wall (where the section hits it), purlin at the tapped spot
 function secCreate(r, s, t, p) {
   const pr = sectionProfile(r, s); if (!pr) return;
   const w = s2w(p), tt = clamp(w[0], 0, pr.W), z = Math.max(0, w[1]);
-  if (t === 'beam' && UI.beamKind === 'kb') { secAddKehl(r, s, pr, z); return; }   // Kehlbalken längs des Schnitts
+  if (t === 'beam' && UI.beamKind === 'kb') { secAddKehl(r, s, pr, z); return; }   // Collar beam along the section
   if (t === 'beam') {
     const sg = pr.prof.find(q => tt >= q.t0 - 1e-6 && tt <= q.t1 + 1e-6), o = sg ? segOwner(pr.rf, sg.pl) : null;
     let wall = o && (o.kind === 'roof' || o.kind === 'dormer') ? o.wall : pr.ends[tt < pr.W / 2 ? 'L' : 'R'].wall;
@@ -872,7 +872,7 @@ function secCreate(r, s, t, p) {
     const bm = r.beams[r.beams.length - 1]; bm.zE = sn(clamp(z, 0.3, pr.maxZ)); commit(); renderAll();
     return;
   }
-  if (t === 'window') {   // auf die Dachschräge getippt (über dem Kniestock): Dachflächenfenster
+  if (t === 'window') {   // tapped on the roof slope (above the knee wall): roof window
     const sg = pr.prof0.find(q => tt >= q.t0 - 1e-6 && tt <= q.t1 + 1e-6), o = sg ? segOwner(pr.rf, sg.pl) : null;
     if (o && o.kind === 'roof' && Math.abs(segsEval(pr.prof0, tt) - z) < 0.6) {
       const ln = pr.ln, at = add(ln.S, mul(ln.u, tt)), g2 = wallGeom(r, o.wall);
@@ -889,7 +889,7 @@ function secCreate(r, s, t, p) {
 const firstOpen = (pre, keys) => { const k = keys.find(q => field(pre + q) && !field(pre + q).get()); return k ? pre + k : UI.active; };
 function tapSelect(hit, p) {
   if (UI.msel.length) { UI.msel = []; renderAll(); if (!hit) return; }
-  if (photoTapSelect(hit)) return;   // [Fotos]
+  if (photoTapSelect(hit)) return;   // [Photos]
   const hadNote = !!UI.note; UI.note = null;
   if (hit && hit.kind === 'rot') return;
   if (hit && hit.kind === 'note') { UI.note = hit.id; UI.sel = null; renderAll(); return; }
@@ -900,7 +900,7 @@ function tapSelect(hit, p) {
   selectItem(r, {kind: hit.kind, i: hit.i, id: hit.id});
   if (hit.kind === 'wall' && hit.lbl) openQE('w:' + r.id + ':' + hit.i, p);
 }
-// Pfette an Wand anlegen; x = Abstand von der Wand (leer: aus der Schräge geschätzt)
+// Create a purlin on a wall; x = distance from the wall (empty: estimated from the slope)
 function beamGuess(r, wall, x) {
   const rf = roomRoof(r), rv = roofVals(r, wall), top = isFinite(rf.top) ? rf.top : rf.maxZ;
   if (x == null) {

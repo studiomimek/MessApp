@@ -1,14 +1,14 @@
-/* MessApp – Foto-Ansicht: Foto beschriften, skizzieren und vermaßen
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md).
-   Die Foto-Ansicht liegt als eigene Zeichenfläche (#pv) über der Hauptzeichenfläche. Werkzeugleiste und
-   Seitenleiste der App zeigen solange die Foto-Werkzeuge bzw. die Maße des Fotos (Einhängepunkte in
+/* MessApp – photo view: annotate, sketch and dimension a photo
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md).
+   The photo view is a separate canvas (#pv) on top of the main canvas. Meanwhile the toolbar and
+   side panel of the app show the photo tools and the dimensions of the photo (hook points in
    renderTools, renderPanel, renderTabs, setView, drawNow).
-   Markierungen (ph.marks), Koordinaten in Pixeln des gespeicherten Bilds (x nach rechts, y nach unten):
-     {id, t: 'line', a, b, len: Messwert|null}           Strecke; gemessen = Bezug für den Maßstab
-     {id, t: 'rect', q: [4 Punkte], w, h: Messwert|null}  Bezugsrechteck (Entzerrung): q[0]→q[1] Breite, q[1]→q[2] Höhe
-     {id, t: 'pen', pts, c, w}                             Stiftstrich (Farbe, Strichbreite in Pixeln)
-     {id, t: 'text', p, text, c, size}                     Text (Schriftgröße in Pixeln)
-   Messfelder: p:<foto>:<markierung>:len | w | h (wie alle anderen Felder über field(), also auch per Laser). */
+   Marks (ph.marks), coordinates in pixels of the stored image (x to the right, y downwards):
+     {id, t: 'line', a, b, len: value|null}               segment; measured = reference for the scale
+     {id, t: 'rect', q: [4 points], w, h: value|null}      reference rectangle (rectification): q[0]→q[1] width, q[1]→q[2] height
+     {id, t: 'pen', pts, c, w}                             pen stroke (colour, stroke width in pixels)
+     {id, t: 'text', p, text, c, size}                     text (font size in pixels)
+   Measurement fields: p:<photo>:<mark>:len | w | h (like all other fields via field(), so also by laser). */
 'use strict';
 
 const PV = {id: null, tool: 'select', color: '#e03131', T: {s: 1, ox: 0, oy: 0}, sel: null, G: null, tmp: null, ptrs: new Map(), loupe: null, W: 0, H: 0};
@@ -30,7 +30,7 @@ const pvOpen = () => !!(PV.id && P && photoById(PV.id));
 const pvPhoto = () => photoById(PV.id);
 const pvMark = (ph, id) => (ph && ph.marks || []).find(m => m.id === id) || null;
 
-/* ---------- Oberfläche ---------- */
+/* ---------- User interface ---------- */
 const pvEl = document.createElement('div');
 pvEl.id = 'pv';
 pvEl.innerHTML = '<canvas id="pvc"></canvas><div id="pvhint"></div><div id="pvbar"></div>';
@@ -65,11 +65,11 @@ function pvRenderTools() {
   const tl = $('#tools'); tl.classList.remove('hide');
   tl.innerHTML = PV_TOOLS.map(t => t === '-' ? '<hr>' : '<button data-pvtool="' + t[0] + '" class="' + (PV.tool === t[0] ? 'on' : '') + '">' + svgI(t[0] === 'fit' ? 'fit' : 'pv_' + t[0]) + (t[0] === 'back' ? pvBackLabel() : t[1]) + '</button>').join('');
 }
-// Zurück führt in die Ansicht, aus der das Foto geöffnet wurde (Grundriss oder Schnitt)
+// Back returns to the view the photo was opened from (plan or section)
 function pvBackLabel() { const fs = UI.view.startsWith('sec:') && findSection(UI.view.slice(4)); return fs ? 'Schnitt ' + fs.s.name : 'Grundriss'; }
 function pvRenderTabs() {
   const ph = pvPhoto();
-  const fs = UI.view.startsWith('sec:') && findSection(UI.view.slice(4));   // aus einem Schnitt geöffnet: dessen Reiter bleibt
+  const fs = UI.view.startsWith('sec:') && findSection(UI.view.slice(4));   // opened from a section: its tab stays
   const secTab = fs ? '<button data-view="' + UI.view + '"><span class="dot" style="background:' + SEC_COLORS[sectionIndex(fs.s) % SEC_COLORS.length] + '"></span>' + esc(fs.s.name) + '</button>' : '';
   $('#tabs').innerHTML = '<button data-view="plan">Grundriss</button><button data-view="3d">3D</button>' + secTab + '<button class="on" data-pvtab="1"><span class="dot" style="background:' + PH_COL + '"></span>' + esc(photoTitle(ph)) + '</button>';
 }
@@ -114,7 +114,7 @@ async function pvEditText(m) {
   m.text = t; commit(); renderAll();
 }
 
-/* ---------- Seitenleiste ---------- */
+/* ---------- Side panel ---------- */
 function markName(ph, m) {
   const same = (ph.marks || []).filter(x => x.t === m.t), k = same.indexOf(m) + 1;
   return {line: 'Strecke ', rect: 'Bezug ', pen: 'Skizze ', text: 'Text '}[m.t] + k;
@@ -126,7 +126,7 @@ function pvPanelHtml() {
   h += '<div class="row"><input class="txt" data-pvin="name" value="' + esc(ph.name || '') + '" placeholder="Bezeichnung (z. B. Gaube Nord)"></div>';
   h += '<div class="row"><label>Gehört zu Raum</label><select class="txt" data-pvin="room" style="width:170px"><option value="">– keinem –</option>' + rooms.map(r => '<option value="' + r.id + '"' + (r.id === ph.room ? ' selected' : '') + '>' + esc(r.name || 'Raum') + '</option>').join('') + '</select></div>';
   h += '<label class="chk"><input type="checkbox" data-pvin="pdf"' + (ph.pdf !== false ? ' checked' : '') + '> Im Aufmaßblatt (PDF) zeigen</label></div>';
-  // Maße
+  // Dimensions
   h += '<div class="card"><h3>Maße auf dem Foto</h3>';
   const lines = marks.filter(m => m.t === 'line'), rects = marks.filter(m => m.t === 'rect');
   if (C.rects.length) h += '<div class="st ok">Entzerrt über ' + C.rects.map(x => markName(ph, x.m)).join(', ') + '. Strecken in dieser Fläche werden umgerechnet, auch wenn das Foto schräg aufgenommen ist.</div>';
@@ -163,7 +163,7 @@ $('#panel').addEventListener('click', e => {
   const s = e.target.closest('[data-pvsel]'); if (s) { PV.sel = s.dataset.pvsel; PV.tool = 'select'; renderAll(); }
 });
 
-/* ---------- Messfelder p:<foto>:<markierung>:len|w|h ---------- */
+/* ---------- Measurement fields p:<photo>:<mark>:len|w|h ---------- */
 function photoField(path) {
   const [, pid, mid, k] = path.split(':'), ph = photoById(pid), m = pvMark(ph, mid);
   if (!m) return null;
@@ -178,7 +178,7 @@ function photoNextField(path) {
   return null;
 }
 
-/* ---------- Rechnen: Maßstab und Entzerrung ---------- */
+/* ---------- Computing: scale and rectification ---------- */
 function solveLinear(A, b) {
   const n = b.length, M = A.map((r, i) => r.concat([b[i]]));
   for (let c = 0; c < n; c++) {
@@ -189,7 +189,7 @@ function solveLinear(A, b) {
   }
   return M.map((r, i) => r[n] / r[i]);
 }
-// Projektive Abbildung (3×3, zeilenweise) von 4 Bildpunkten auf 4 Ebenenpunkte
+// Projective mapping (3×3, row by row) from 4 image points to 4 plane points
 function homography(src, dst) {
   const A = [], b = [];
   for (let i = 0; i < 4; i++) {
@@ -205,7 +205,7 @@ function invH(H) {
   if (Math.abs(det) < 1e-15) return null;
   return [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map(v => v / det);
 }
-// 4 Ecken ordnen: oben links, oben rechts, unten rechts, unten links
+// Order 4 corners: top left, top right, bottom right, bottom left
 function orderQuad(q) {
   const c = [q.reduce((s, p) => s + p[0], 0) / 4, q.reduce((s, p) => s + p[1], 0) / 4];
   const s = q.slice().sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
@@ -223,7 +223,7 @@ function pvCalc(ph) {
   if (refs.length) res.scale = median(refs.map(m => mv(m.len) / dist(m.a, m.b)));
   marks.filter(m => m.t === 'line').forEach(m => {
     const meas = mv(m.len), mid = lerp(m.a, m.b, .5);
-    // Bezugsrechteck, in dem die Strecke liegt, sonst das nächste (die Entzerrung gilt für die ganze Ebene); ohne Rechteck der Maßstab
+    // Reference rectangle containing the segment, otherwise the nearest one (the rectification applies to the whole plane); without a rectangle the scale
     const rr = res.rects.length ? res.rects.reduce((a, x) => quadDist(mid, x.m.q) < quadDist(mid, a.m.q) ? x : a) : null;
     let calc = null, via = null;
     if (rr) { calc = dist(applyH(rr.H, m.a), applyH(rr.H, m.b)); via = 'rect'; }
@@ -233,7 +233,7 @@ function pvCalc(ph) {
   return res;
 }
 
-/* ---------- Zeichnen (auch für die Vorschau im Grundriss) ---------- */
+/* ---------- Drawing (also for the preview in the plan) ---------- */
 function pvLabel(g, txt, x, y, o = {}) {
   g.save(); g.translate(x, y); if (o.rot) g.rotate(o.rot);
   g.font = (o.italic ? 'italic ' : '') + (o.weight || 700) + ' ' + (o.size || 13) + 'px -apple-system, Segoe UI, sans-serif';
@@ -244,7 +244,7 @@ function pvLabel(g, txt, x, y, o = {}) {
   g.restore();
 }
 const lumi = c => { const [r, gg, b] = pdfRGB(c); return 0.3 * r + 0.59 * gg + 0.11 * b; };
-// tf: Bildpixel → Bildschirm {s, ox, oy}; o.small = kleine Vorschau, o.sel = gewählte Markierung, o.view = Foto-Ansicht
+// tf: image pixels → screen {s, ox, oy}; o.small = small preview, o.sel = selected mark, o.view = photo view
 function drawMarks(g, ph, tf, o = {}) {
   const S = p => [tf.ox + p[0] * tf.s, tf.oy + p[1] * tf.s], C = pvCalc(ph), act = UI.active || '';
   g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
@@ -266,7 +266,7 @@ function drawMarks(g, ph, tf, o = {}) {
     }
     if (m.t === 'rect' && m.q && m.q.length === 4) {
       const Q = m.q.map(S), rr = C.rects.find(x => x.m === m), col = '#40c057';
-      if (rr && rr.Hi && o.view) {   // Raster der entzerrten Fläche (zur Kontrolle)
+      if (rr && rr.Hi && o.view) {   // Grid of the rectified area (for checking)
         const w = mv(m.w), h = mv(m.h), st = Math.max(w, h) > 3 ? 0.5 : Math.max(w, h) > 1.2 ? 0.25 : 0.1;
         g.beginPath();
         for (let x = st; x < w - 1e-6; x += st) { const a = S(applyH(rr.Hi, [x, 0])), b = S(applyH(rr.Hi, [x, h])); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
@@ -298,7 +298,7 @@ function drawMarks(g, ph, tf, o = {}) {
       }
     }
   });
-  // Griffe der gewählten Markierung
+  // Handles of the selected mark
   const sm = o.sel && pvMark(ph, o.sel);
   if (sm && o.view) pvHandles(ph, sm).forEach(hd => { const p = S(hd.p); g.beginPath(); g.arc(p[0], p[1], 9, 0, 7); g.fillStyle = 'rgba(255,255,255,.9)'; g.fill(); g.strokeStyle = '#1c6fd1'; g.lineWidth = 2.5; g.stroke(); });
   g.restore();
@@ -333,7 +333,7 @@ function pvDrawNow() {
   if (im) pg.drawImage(im, T.ox, T.oy, ph.iw * T.s, ph.ih * T.s);
   else { pg.fillStyle = '#3a3a3e'; pg.fillRect(T.ox, T.oy, ph.iw * T.s, ph.ih * T.s); pvLabel(pg, photoMissing(ph.id) ? 'Bild fehlt (nur in der Projektdatei?)' : 'Bild lädt …', PV.W / 2, PV.H / 2, {color: '#ddd', weight: 500}); }
   drawMarks(pg, ph, T, {sel: PV.sel, view: true});
-  // laufende Eingabe
+  // input in progress
   const t = PV.tmp;
   if (t && t.kind === 'line' && t.b) { const A = pvS(t.a), B = pvS(t.b); pg.beginPath(); pg.moveTo(A[0], A[1]); pg.lineTo(B[0], B[1]); pg.strokeStyle = 'rgba(0,0,0,.6)'; pg.lineWidth = 5; pg.stroke(); pg.strokeStyle = '#ffd43b'; pg.lineWidth = 2.4; pg.stroke(); }
   if (t && t.kind === 'pen' && t.pts.length > 1) { pg.beginPath(); t.pts.map(pvS).forEach((p, i) => i ? pg.lineTo(p[0], p[1]) : pg.moveTo(p[0], p[1])); pg.strokeStyle = PV.color; pg.lineWidth = Math.max(1.2, t.w * T.s); pg.lineCap = 'round'; pg.lineJoin = 'round'; pg.stroke(); }
@@ -345,7 +345,7 @@ function pvDrawNow() {
   }
   if (PV.loupe && im) pvDrawLoupe(im, PV.loupe);
 }
-// Lupe: vergrößerter Ausschnitt über dem Finger, damit Punkte genau sitzen
+// Magnifier: enlarged detail above the finger so points sit exactly
 function pvDrawLoupe(im, ip) {
   const ph = pvPhoto(), q = pvS(ip), R = 62, z = Math.max(3, PV.T.s * 3) / PV.T.s, cx = clamp(q[0] - 70, R + 4, PV.W - R - 4), cy = q[1] - 110 < R + 4 ? q[1] + 110 : q[1] - 110;
   pg.save(); pg.beginPath(); pg.arc(cx, cy, R, 0, 7); pg.fillStyle = '#222'; pg.fill(); pg.clip();
@@ -358,9 +358,9 @@ function pvDrawLoupe(im, ip) {
 }
 window.addEventListener('resize', () => { if (pvOpen()) { pvResize(true); pvDraw(); } });
 
-/* ---------- Eingabe ---------- */
+/* ---------- Input ---------- */
 const pvPos = e => { const rc = pvc.getBoundingClientRect(); return [e.clientX - rc.left, e.clientY - rc.top]; };
-function pvHit(ph, q) {   // Markierung unter dem Finger (oben zuerst)
+function pvHit(ph, q) {   // Mark under the finger (top first)
   const ms = ph.marks || [];
   for (let k = ms.length - 1; k >= 0; k--) {
     const m = ms[k];
@@ -376,7 +376,7 @@ pvc.addEventListener('pointerdown', e => {
   try { pvc.setPointerCapture(e.pointerId); } catch (_) {}
   if (e.pointerType === 'pen') penSeen = true;
   const q = pvPos(e), ph = pvPhoto(); if (!ph) return;
-  if (typeof QE !== 'undefined' && QE.path) closeQE();   // Schnellfeld schließt beim nächsten Antippen (wie im Grundriss)
+  if (typeof QE !== 'undefined' && QE.path) closeQE();   // Quick entry closes on the next tap (as in the plan)
   PV.ptrs.set(e.pointerId, q);
   if (PV.ptrs.size === 2) {
     if (PV.G && PV.G.kind === 'drag') commit();
@@ -420,7 +420,7 @@ pvc.addEventListener('pointermove', e => {
     if (dist(q, G2.q0) < 7) return;
     G2.moved = true;
     if (G2.pan) {
-      const sm = G2.hit && G2.hit.id === PV.sel ? G2.hit : null;   // erst wählen, dann ziehen
+      const sm = G2.hit && G2.hit.id === PV.sel ? G2.hit : null;   // select first, then drag
       PV.G = sm ? {kind: 'move', m: sm, i0: pvI(G2.q0), base: JSON.parse(JSON.stringify(sm))} : {kind: 'pan', q0: G2.q0, T0: {...PV.T}};
     }
   }
@@ -507,11 +507,11 @@ async function pvTap(q, hit) {
     const m = {id: uid(), t: 'text', p: pvClampImg(pvI(q)), text: t, c: PV.color, size: Math.max(14, Math.round(ph.iw * 0.022))};
     ph.marks = (ph.marks || []).concat([m]); commit(); renderAll(); return;
   }
-  // Auswahl
+  // Selection
   PV.sel = hit ? hit.id : null;
   if (hit && hit.t === 'line') {
     const path = 'p:' + ph.id + ':' + hit.id + ':len'; if (UI.chip) { useChip(UI.chip, path); return; }
-    // Zahl antippen (Mitte der Strecke): Schnellfeld wie in Grundriss und Schnitt, Laserwert landet dort
+    // Tap a number (middle of the segment): quick entry as in plan and section, the laser value goes there
     if (typeof openQE === 'function' && dist(q, pvS(lerp(hit.a, hit.b, .5))) < 40) { UI.active = path; renderAll(); openQE(path, q); return; }
   }
   renderAll();

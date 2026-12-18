@@ -1,12 +1,12 @@
-/* MessApp – Hilfsfunktionen: Zahlen, Formatierung, DOM-Kürzel, Messwerte
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – helpers: numbers, formatting, DOM shortcuts, measured values
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 const APP_VERSION = '0.10';
-const FORMAT_VERSION = 2;   // 2 (0.5): Dach je Wand (walls[i].roof), Pfetten je Raum (r.beams), Decke = r.h
+const FORMAT_VERSION = 2;   // 2 (0.5): roof per wall (walls[i].roof), purlins per room (r.beams), ceiling = r.h
 
 /* =========================================================
-   1  Hilfsfunktionen
+   1  Helpers
    ========================================================= */
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-5);
@@ -21,7 +21,7 @@ function fmt(v, d) {
 }
 const fmtM = v => fmt(v, P.settings.decimals);
 const fmtA = v => fmt(v, 1);
-const fmtDot = (v, d) => (v == null || !isFinite(v)) ? '' : v.toFixed(d);   // für Rhino (Punkt als Dezimalzeichen)
+const fmtDot = (v, d) => (v == null || !isFinite(v)) ? '' : v.toFixed(d);   // for Rhino (dot as decimal separator)
 function parseNum(s) {
   s = String(s == null ? '' : s).trim().replace(/\s/g, '').replace(',', '.');
   if (!s) return null;
@@ -30,7 +30,7 @@ function parseNum(s) {
 }
 const letter = i => i < 26 ? String.fromCharCode(65 + i) : 'Z' + (i - 25);
 
-// Vektoren [x, y]
+// Vectors [x, y]
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
 const mul = (a, k) => [a[0] * k, a[1] * k];

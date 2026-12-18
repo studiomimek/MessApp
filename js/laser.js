@@ -1,11 +1,11 @@
-/* MessApp – Laser: Bosch UniversalDistance 50C über Web Bluetooth
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – laser: Bosch UniversalDistance 50C via Web Bluetooth
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   10  Laser: Bosch UniversalDistance 50C über Web Bluetooth (Bluefy)
-   Protokoll siehe Projektgedächtnis: Dienst FDE8, ein Merkmal für Senden und Empfangen,
-   Rahmen C0 cmd len data crc, CRC-8 Polynom 0xA6 Startwert 0xAA.
+   10  Laser: Bosch UniversalDistance 50C via Web Bluetooth (Bluefy)
+   Protocol see docs/BLUETOOTH.md: service FDE8, one characteristic for sending and receiving,
+   frame C0 cmd len data crc, CRC-8 polynomial 0xA6 initial value 0xAA.
    ========================================================= */
 const Laser = (() => {
   const SVC = '0000fde8-0000-1000-8000-00805f9b34fb';
@@ -74,7 +74,7 @@ const Laser = (() => {
     return queue;
   }
 
-  // ---- Verbinden ----
+  // ---- Connecting ----
   async function pick(all) {
     const bt = navigator.bluetooth;
     if (!bt) { toast('Kein Web Bluetooth: bitte die Seite in Bluefy öffnen'); log('✗ Web Bluetooth nicht verfügbar'); return; }
@@ -144,7 +144,7 @@ const Laser = (() => {
     setState('lost');
     if (P.settings.autoConnect) reconnectLoop(90);
   }
-  // Wiederverbinden mit Zeitlimit (Sekunden); danach muss der Nutzer „Laser verbinden“ tippen
+  // Reconnect with a time limit (seconds); after that the user has to tap "Laser verbinden"
   async function reconnectLoop(limitS) {
     if (reconBusy) return;
     reconBusy = true; reconStop = false; failRun = 0;
@@ -170,7 +170,7 @@ const Laser = (() => {
     const d = ds.find(x => x.id === last) || ds.find(x => /^UD|bosch|plr|glm/i.test(x.name || ''));
     if (d) { log('Früherer Laser gefunden: „' + (d.name || '') + '“'); dev = d; if (!devHooked.has(d)) { d.addEventListener('gattserverdisconnected', onDisc); devHooked.add(d); } reconnectLoop(12); }
   }
-  // Tippen auf „Laser verbinden“: immer die Geräteauswahl von Bluefy (zuverlässigster Weg)
+  // Tapping "Laser verbinden": always Bluefy's device picker (most reliable way)
   async function tap() {
     if (state === 'ok') { openLog(); return; }
     manual = false;
@@ -188,7 +188,7 @@ const Laser = (() => {
     try { if (navigator.bluetooth && typeof navigator.bluetooth.setScreenDimEnabled === 'function') navigator.bluetooth.setScreenDimEnabled(!(on && P.settings.keepAwake)); } catch (_) {}
   }
 
-  // ---- Empfang ----
+  // ---- Receiving ----
   function onNotify(e) {
     const v = e.target.value;
     const bytes = Uint8Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
@@ -253,6 +253,6 @@ const Laser = (() => {
     assignValue(m, 'laser', info);
   }
 
-  // Testzugang (für automatische Tests ohne Gerät)
+  // Test hook (for automated tests without a device)
   return {pick, use, auto, tap, measure, disconnect, log, lines, crc8, frame, updateLaserUI, get state() { return state; }, _handle: handle, _feed: feed};
 })();

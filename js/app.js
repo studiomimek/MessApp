@@ -1,9 +1,9 @@
-/* MessApp – Projektdatei, Einstellungen, Start
-   Teil der App, wird von index.html in fester Reihenfolge geladen (siehe doku/ARCHITEKTUR.md). */
+/* MessApp – project file, settings, start-up
+   Part of the app, loaded by index.html in a fixed order (see docs/ARCHITECTURE.md). */
 'use strict';
 
 /* =========================================================
-   15  Projektdatei, Einstellungen, Start
+   15  Project file, settings, start-up
    ========================================================= */
 async function saveProjectFile() {
   const name = fileSafe(P.name) + '_' + new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-') + '.messapp.json';
@@ -11,7 +11,7 @@ async function saveProjectFile() {
   ov.innerHTML = '<div class="dlg"><h2><span>Projektdatei sichern</span><button class="close">✕</button></h2><div class="note">Enthält alle Räume und Messwerte. Damit lässt sich das Projekt später wieder öffnen oder auf ein anderes Gerät bringen.</div><div class="btns" id="pfOut"></div></div>';
   ov.querySelector('.close').onclick = () => ov.remove();
   document.body.appendChild(ov);
-  offerFile(ov.querySelector('#pfOut'), await projectFileJson(), name, 'application/json');   // [Fotos] Bilder kommen mit in die Datei
+  offerFile(ov.querySelector('#pfOut'), await projectFileJson(), name, 'application/json');   // [Photos] images are included in the file
 }
 function openProjectFile(file) {
   const rd = new FileReader();
@@ -19,7 +19,7 @@ function openProjectFile(file) {
     try {
       const p = migrate(JSON.parse(rd.result));
       if (P.rooms.length && !(await ask('Aktuelles Projekt „' + P.name + '“ durch „' + p.name + '“ ersetzen? Das aktuelle wird vorher als Sicherung im Browser abgelegt.', 'Öffnen'))) return;
-      const nPh = await importPhotoData(p);   // [Fotos] Bilder aus der Datei in den Browser-Speicher
+      const nPh = await importPhotoData(p);   // [Photos] move images from the file into browser storage
       backup(); setProject(p); fitPlan(); renderAll(); toast('Projekt „' + p.name + '“ geöffnet' + (nPh ? ' (' + nPh + ' Fotos)' : ''));
     } catch (e) { toast('Datei nicht lesbar: ' + e.message); }
   };
@@ -48,10 +48,10 @@ function applySettings() {
 
 function init() {
   $('#verLbl').textContent = 'Version ' + APP_VERSION;
-  // beim Wechsel in eine andere App sofort speichern
+  // save immediately when switching to another app
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && P) { clearTimeout(saveT); saveLocal(); } });
   window.addEventListener('pagehide', () => { if (P) { clearTimeout(saveT); saveLocal(); } });
-  // Kopfleiste
+  // Top bar
   $('#bMenu').onclick = () => openOv('#ovMenu');
   $('#bUndo').onclick = undo; $('#bRedo').onclick = redo;
   $('#laserPill').onclick = () => Laser.tap();
@@ -95,7 +95,7 @@ function init() {
     if (UI.chip) toast('Jetzt eine Wand oder ein Feld antippen');
   };
   initQE();
-  // Seitenleiste
+  // Side panel
   const pn = $('#panel');
   pn.addEventListener('click', onPanelClick);
   pn.addEventListener('change', onPanelChange);
@@ -109,7 +109,7 @@ function init() {
     const path = e.target.closest('[data-path]').dataset.path, val = e.target.value;
     setTimeout(() => { if (UI.editing === path) commitEdit(path, val); }, 150);
   });
-  // Dialoge
+  // Dialogs
   document.querySelectorAll('.ov').forEach(o => o.addEventListener('click', e => { if (e.target === o || e.target.closest('[data-close]')) o.classList.remove('on'); }));
   $('#mExport').onclick = openExport; $('#expGo').onclick = doExport;
   $('#mSave').onclick = () => { closeOv(); saveProjectFile(); };
@@ -131,7 +131,7 @@ function init() {
   if (navigator.share) { $('#logShare').hidden = false; $('#logShare').onclick = () => navigator.share({title: 'MessApp Laser-Protokoll', text: Laser.lines.join('\n')}).catch(() => {}); }
   $('#logClear').onclick = () => { Laser.lines.length = 0; $('#logTxt').value = ''; };
   $('#logPick').onclick = () => { closeOv(); Laser.pick(true); };
-  // Tastatur (Rechner)
+  // Keyboard (desktop)
   window.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
